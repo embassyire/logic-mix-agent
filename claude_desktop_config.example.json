@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "logic": {
+      "command": "/opt/homebrew/bin/LogicProMCP"
+    },
+    "logic-mix-ears": {
+      "command": "/Users/YOUR_USERNAME/logic-mix-agent/.venv/bin/logic-mix-ears"
+    }
+  }
+}

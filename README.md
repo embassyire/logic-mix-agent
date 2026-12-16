@@ -1,81 +1,79 @@
 # logic-mix-agent
 
-An AI mixing assistant that works **inside your Logic Pro project**. You describe the mix you want in plain English, or write it in a brief file. The agent then sets faders, pans, sends and plugin settings on your session through a Logic Pro MCP server. Everything stays editable in Logic.
+An AI mixing assistant that works **inside your Logic Pro project**. You chat with Claude in plain English and it sets faders, pans, sends and plugins in your session. Everything stays editable in Logic.
+
+**No API key needed.** It runs through the Claude desktop app or Claude Code on your normal Claude subscription.
 
 ```
-"Vocal should sit on top but not feel pasted on. Drums punchy, bass tight
- under the kick, guitars wide. Leave the master bus alone."
+ you ──► Claude desktop app / Claude Code  (your subscription)
+              │
+              ├──► Logic Pro MCP server ──► Logic Pro      (the hands)
+              └──► logic-mix-ears (this repo)              (the ears + briefs)
 ```
 
-## How it works
-
-```
- you ──► logic-mix CLI ──► Claude (Agent SDK) ──► Logic Pro MCP server ──► Logic Pro
-                                   │
-                                   └──► "ears" tool: analyses a bounced mix
-                                        (loudness, peak, crest factor, tonal balance)
-```
-
-- **Hands:** a Logic Pro MCP server (default: [MongLong0214/logic-pro-mcp](https://github.com/MongLong0214/logic-pro-mcp)) drives Logic through MCU, Accessibility, AppleScript and MIDI.
-- **Brain:** Claude, given a mixing-engineer system prompt and your brief.
-- **Ears:** `analyse_bounce`, a built-in tool that measures a bounced WAV so the agent can check its work instead of mixing blind.
+- **Hands:** [MongLong0214/logic-pro-mcp](https://github.com/MongLong0214/logic-pro-mcp) drives Logic through MCU, Accessibility, AppleScript and MIDI.
+- **Ears (this repo):** `analyse_bounce` measures a bounced WAV (loudness, peak, crest factor, stereo width, band balance), so Claude can check its work instead of mixing blind. `read_brief` loads a YAML mix brief.
+- **Rules:** the ears server gives Claude its mix-engineer working rules automatically. It reads before writing, saves first, makes small moves, never deletes, respects do-not-touch, and ends with a change log.
 
 ## Setup (macOS, Apple silicon)
 
-1. **Install the Logic Pro MCP server**
-   ```bash
-   brew tap MongLong0214/logic-pro-mcp https://github.com/MongLong0214/logic-pro-mcp
-   brew install logic-pro-mcp
-   LogicProMCP --check-permissions
-   ```
-   Grant **Accessibility** and **Automation** access to your terminal under System Settings → Privacy & Security. Follow that repo's README for the control-surface (MCU) setup.
-
-2. **Install this project**
-   ```bash
-   git clone https://github.com/embassyire/logic-mix-agent.git
-   cd logic-mix-agent
-   python3 -m venv .venv && source .venv/bin/activate
-   pip install -e ".[dev]"
-   cp .env.example .env   # add your ANTHROPIC_API_KEY
-   ```
-
-## Usage
-
-Open your session in Logic first. **Save a copy before you start.** The agent asks Logic to save, but an undo history is not a backup.
-
+### 1. Logic Pro MCP server
 ```bash
-# one-shot instruction
-logic-mix "bring the lead vocal up 2 dB and pan the guitars 60 L/R"
+brew tap MongLong0214/logic-pro-mcp https://github.com/MongLong0214/logic-pro-mcp
+brew install logic-pro-mcp
+LogicProMCP --check-permissions
+which LogicProMCP        # note this path
+```
+In System Settings → Privacy & Security, allow **Accessibility** and **Automation** for the Claude app (and Terminal, if you use Claude Code). Follow that repo's README for the control-surface setup in Logic.
 
-# work from a brief file
-logic-mix --brief briefs/example.yaml
+### 2. This project
+```bash
+brew install python@3.12
+git clone https://github.com/embassyire/logic-mix-agent.git ~/logic-mix-agent
+cd ~/logic-mix-agent
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest                   # should say 2 passed
+```
 
-# interactive session: keep giving notes until it sounds right
+### 3a. Connect to the Claude desktop app
+Claude → Settings → Developer → **Edit Config**. That opens `claude_desktop_config.json`. Copy in the contents of [`claude_desktop_config.example.json`](claude_desktop_config.example.json), replacing `YOUR_USERNAME` and the LogicProMCP path with yours. Fully quit and reopen Claude. The tools should appear under the tools (🔨) icon.
+
+### 3b. Or connect to Claude Code
+```bash
+cd ~/logic-mix-agent
+claude mcp add logic -- "$(which LogicProMCP)"
+claude mcp add logic-mix-ears -- ~/logic-mix-agent/.venv/bin/logic-mix-ears
+claude
+```
+
+## Using it
+
+Open a **copy** of your session in Logic with the Mixer window showing, then chat:
+
+- *"List my tracks and their fader and pan settings. Don't change anything."* (do this first, as a connection test)
+- *"Turn the lead vocal up 1 dB."*
+- *"Read my brief at ~/logic-mix-agent/briefs/example.yaml and mix to it."*
+- *"I bounced it to ~/Music/Bounces/song_v1.wav. Check it against the brief's targets."*
+
+## Optional: standalone CLI (API key, pay per use)
+
+For scripting or running unattended there is also a `logic-mix` command built on the Claude Agent SDK. It needs an `ANTHROPIC_API_KEY`:
+```bash
+pip install -e ".[api]"
+cp .env.example .env     # add key
 logic-mix -i
 ```
 
-To let the agent "listen", bounce the mix (File → Bounce → Project) to a WAV and tell it the path:
-`check my bounce at ~/Music/Bounces/song_v1.wav`.
-
-## Configuration (`.env`)
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | — | Required |
-| `LOGIC_MCP_COMMAND` | `LogicProMCP` | Command that starts the MCP server |
-| `LOGIC_MCP_ARGS` | *(empty)* | Extra args, space-separated |
-| `LOGIC_MIX_MODEL` | *(SDK default)* | Claude model to use |
-| `LOGIC_MIX_MAX_TURNS` | `60` | Safety cap on agent steps per request |
-
 ## Roadmap
 
-- [x] **Phase 1:** plain-language mixing moves in a live Logic session
-- [x] Ears v1: loudness / peak / crest / band-balance analysis of a bounce
-- [ ] **Phase 2:** closed loop, where the agent triggers a bounce itself, analyses it and refines
-- [ ] Reference-track matching (compare tonal balance against a commercial track)
-- [ ] Per-genre and per-artist mix profiles
-- [ ] Change log written to a file per session, so every move can be undone by hand
+- [x] Plain-language mixing moves in a live Logic session
+- [x] Ears v1: loudness / peak / crest / width / band-balance analysis
+- [x] YAML mix briefs
+- [ ] Closed loop: Claude triggers the bounce itself, analyses it and refines
+- [ ] Reference-track matching
+- [ ] Per-genre / per-artist mix profiles
 
 ## Known limits
 
-Logic has no official API. Plugin control is limited to what the MCP server can reach through the UI, and moves can fail if Logic's windows are in an unexpected state. Keep Logic in front and the Mixer window open while the agent works.
+Logic has no official API. Plugin control is limited to what the MCP server can reach through the UI, and moves can fail if Logic's windows are in an unexpected state. Keep Logic in front and the Mixer open while Claude works.
