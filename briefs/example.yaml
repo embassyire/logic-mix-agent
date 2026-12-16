@@ -1,0 +1,24 @@
+# A mix brief. Every field is optional; write as much or as little as you like.
+song: "Example Song"
+genre: indie rock
+reference: "Arctic Monkeys - Do I Wanna Know? (dark, roomy, vocal upfront)"
+
+overall: >
+  Warm and wide, vocal on top, low end tight. Leave headroom on the master:
+  peaks around -6 dBFS before mastering.
+
+tracks:
+  Lead Vox: "Upfront and clear but not harsh. Tame 3-5 kHz if it bites."
+  Kick: "Punchy, owns 50-60 Hz."
+  Bass: "Sits just under the kick, carve so they don't fight."
+  Gtr L: "Pan hard left, slightly darker than Gtr R."
+  Gtr R: "Pan hard right."
+  Drums OH: "Cymbals present but not splashy."
+
+do_not_touch:
+  - Stereo Out
+  - any track starting with "PRINT"
+
+targets:
+  peak_dbfs: -6
+  integrated_lufs: [-20, -16]
