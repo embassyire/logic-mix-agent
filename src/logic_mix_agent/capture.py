@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-DEFAULT_DEVICE = os.getenv("LOGIC_MIX_CAPTURE_DEVICE", "BlackHole")
+DEFAULT_DEVICE = os.getenv("LOGIC_MIX_CAPTURE_DEVICE", "BlackHole 2ch")
 CAPTURE_DIR = Path(os.getenv("LOGIC_MIX_CAPTURE_DIR", "~/logic-mix-agent-captures")).expanduser()
 MAX_SECONDS = 120
 
@@ -39,7 +39,11 @@ def list_inputs() -> list[dict]:
 
 def find_device(name: str | None = None) -> int:
     name = (name or DEFAULT_DEVICE).lower()
-    for dev in list_inputs():
+    inputs = list_inputs()
+    for dev in inputs:  # exact name first, so "BlackHole 2ch" never picks "BlackHole 16ch"
+        if dev["name"].lower() == name:
+            return dev["index"]
+    for dev in inputs:
         if name in dev["name"].lower():
             return dev["index"]
     names = ", ".join(d["name"] for d in list_inputs()) or "none"

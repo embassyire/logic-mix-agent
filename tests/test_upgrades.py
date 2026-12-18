@@ -91,6 +91,7 @@ def test_listen_records_and_saves(tmp_path, monkeypatch):
     fake = types.SimpleNamespace(
         query_devices=lambda i=None: (
             [{"name": "MacBook Mic", "max_input_channels": 1, "default_samplerate": 48000},
+             {"name": "BlackHole 16ch", "max_input_channels": 16, "default_samplerate": 48000},
              {"name": "BlackHole 2ch", "max_input_channels": 2, "default_samplerate": 48000}]
             if i is None else {"name": "BlackHole 2ch", "max_input_channels": 2, "default_samplerate": 48000}),
         rec=lambda n, samplerate, channels, device, dtype: np.full((n, channels), 0.1, dtype="float32"),
@@ -98,7 +99,8 @@ def test_listen_records_and_saves(tmp_path, monkeypatch):
     )
     monkeypatch.setitem(sys.modules, "sounddevice", fake)
     monkeypatch.setattr(capture, "CAPTURE_DIR", tmp_path)
-    assert capture.find_device() == 1
+    assert capture.find_device() == 2  # 2ch, not 16ch
+    assert capture.find_device("blackhole 16") == 1
     path, audio, sr = capture.record(2, label="chorus vox!")
     assert path.exists() and path.parent == tmp_path and "chorus_vox_" in path.name
     assert audio.shape == (96000, 2) and sr == 48000
