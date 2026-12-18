@@ -27,9 +27,24 @@ reach Logic when it is the frontmost app), do NOT just give up: tell the user
 and call `listen` with `wait_for_play_seconds: 60`. Recording starts as soon as
 audio arrives. Ask the user to stop playback afterwards.
 
+## Changing plugin settings (any plugin, no linking)
+
+Use the Accessibility plugin tools from logic-mix-ears — they work on Waves and
+every other plugin without MIDI linking:
+1. `plugin_windows` to see what's open. If the plugin isn't open, `open_plugin`
+   (track + plugin name). If that fails, use `ui_find` / `ui_press`, or ask the
+   user to double-click the slot.
+2. `plugin_controls_view` to switch it to Logic's Controls view (custom GUIs such
+   as Waves can't be read otherwise).
+3. `plugin_controls` to read parameter names, values, ranges and displayed text.
+4. `plugin_set` by parameter name, then check `after.display` matches your intent
+   (if a slider is 0-1, convert using range/display before setting).
+5. Listen again to confirm. If a layout is unexpected, `ui_dump` the window.
+The MIDI tools (`set_control` etc.) are only a fallback for knobs already linked.
+
 Other logic-mix-ears tools: `check_masking` (two captures), `compare_to_reference`,
-`analyse_bounce`, `fader_to_db` / `db_to_fader` / `calibrate_fader`, plugin
-controls (`list_controls`, `set_control`, `nudge_control`, `learn_control`,
+`analyse_bounce`, `fader_to_db` / `db_to_fader` / `calibrate_fader`, MIDI
+fallback controls (`list_controls`, `set_control`, `nudge_control`, `learn_control`,
 `sync_controls`), `read_brief`, `list_audio_inputs`.
 
 If a capture comes back silent, Logic's output is probably not set to the

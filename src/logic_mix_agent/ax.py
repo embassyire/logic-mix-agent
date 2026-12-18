@@ -1,0 +1,457 @@
+"""Operate Logic Pro's plugin windows through macOS Accessibility. No MIDI linking.
+
+Every plugin, Waves included, has a generic "Controls" view in Logic (plain
+sliders, menus and checkboxes with parameter names). Those are visible to macOS
+Accessibility, the same permission Terminal already has for the Logic tool
+server. This module finds a plugin window, switches it to Controls view, reads
+every parameter with its current value, and sets a parameter by name, then reads
+it back to confirm.
+
+Element paths look like "w2/0/3/1": window index, then child indices. They are
+only valid until the window's layout changes, so re-find before reusing.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any, Iterator
+
+LOGIC_BUNDLE_IDS = ("com.apple.logic10", "com.apple.mobilelogic")
+ADJUSTABLE = {"AXSlider", "AXIncrementor", "AXTextField", "AXPopUpButton", "AXCheckBox",
+              "AXValueIndicator", "AXComboBox", "AXRadioButton"}
+TEXT_ROLES = {"AXStaticText", "AXTextField"}
+
+
+class AXError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------- backends
+
+class MacAX:
+    """Real backend (pyobjc). Only imported on macOS."""
+
+    def __init__(self, pid: int):
+        import ApplicationServices as AS
+
+        self.AS = AS
+        self.app = AS.AXUIElementCreateApplication(pid)
+        AS.AXUIElementSetMessagingTimeout(self.app, 3.0)
+        if not AS.AXIsProcessTrusted():
+            raise AXError(
+                "Accessibility permission is missing for the app running this server "
+                "(Terminal). System Settings → Privacy & Security → Accessibility → Terminal on, "
+                "then quit and reopen Terminal."
+            )
+
+    def root(self):
+        return self.app
+
+    def attr(self, el, name):
+        err, v = self.AS.AXUIElementCopyAttributeValue(el, name, None)
+        return v if err == 0 else None
+
+    def set(self, el, name, value) -> bool:
+        return self.AS.AXUIElementSetAttributeValue(el, name, value) == 0
+
+    def action(self, el, name) -> bool:
+        return self.AS.AXUIElementPerformAction(el, name) == 0
+
+    def actions(self, el) -> list[str]:
+        err, names = self.AS.AXUIElementCopyActionNames(el, None)
+        return list(names or []) if err == 0 else []
+
+
+def find_logic_pid() -> int:
+    try:
+        from AppKit import NSWorkspace
+    except ImportError as e:
+        raise AXError("Plugin control needs macOS (pyobjc not available).") from e
+    for app in NSWorkspace.sharedWorkspace().runningApplications():
+        if app.bundleIdentifier() in LOGIC_BUNDLE_IDS or (app.localizedName() or "").startswith("Logic Pro"):
+            return int(app.processIdentifier())
+    raise AXError("Logic Pro is not running.")
+
+
+_backend_factory = None
+
+
+def set_backend_factory(factory):
+    """Tests install a fake backend here."""
+    global _backend_factory
+    _backend_factory = factory
+
+
+def backend():
+    if _backend_factory:
+        return _backend_factory()
+    return MacAX(find_logic_pid())
+
+
+# ---------------------------------------------------------------- tree helpers
+
+def _s(v) -> str | None:
+    if v is None:
+        return None
+    try:
+        return str(v)
+    except Exception:
+        return None
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+@dataclass
+class Node:
+    el: Any
+    path: str
+    role: str | None
+    title: str | None
+    desc: str | None
+    value: Any
+    parent: "Node | None" = None
+    index: int = 0
+
+
+def _node(ax, el, path, parent=None, index=0) -> Node:
+    return Node(el, path, _s(ax.attr(el, "AXRole")), _s(ax.attr(el, "AXTitle")),
+                _s(ax.attr(el, "AXDescription")), ax.attr(el, "AXValue"), parent, index)
+
+
+def windows(ax) -> list[Node]:
+    wins = ax.attr(ax.root(), "AXWindows") or []
+    return [_node(ax, w, f"w{i}", None, i) for i, w in enumerate(wins)]
+
+
+def children(ax, n: Node) -> list[Node]:
+    kids = ax.attr(n.el, "AXChildren") or []
+    return [_node(ax, k, f"{n.path}/{i}", n, i) for i, k in enumerate(kids)]
+
+
+def walk(ax, start: Node, max_depth=12, max_nodes=4000) -> Iterator[Node]:
+    stack, seen = [(start, 0)], 0
+    while stack and seen < max_nodes:
+        n, d = stack.pop()
+        yield n
+        seen += 1
+        if d < max_depth:
+            stack.extend((c, d + 1) for c in reversed(children(ax, n)))
+
+
+def resolve(ax, path: str) -> Node:
+    parts = path.split("/")
+    wins = windows(ax)
+    try:
+        n = wins[int(parts[0].lstrip("w"))]
+        for p in parts[1:]:
+            n = children(ax, n)[int(p)]
+    except (IndexError, ValueError) as e:
+        raise AXError(f"Element {path} no longer exists (the window changed). Find it again.") from e
+    return n
+
+
+def window_by(ax, match: str | int | None) -> Node:
+    wins = windows(ax)
+    if not wins:
+        raise AXError("Logic has no open windows.")
+    if isinstance(match, int) or (isinstance(match, str) and match.isdigit()):
+        i = int(match)
+        if 0 <= i < len(wins):
+            return wins[i]
+        raise AXError(f"No window {i}. Open windows: {[w.title for w in wins]}")
+    if match:
+        m = match.lower()
+        hits = [w for w in wins if m in (w.title or "").lower()]
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            raise AXError(f"Several windows match '{match}': {[w.title for w in hits]}. Be more specific or use the index.")
+        # plugin windows may carry the plugin name in a header popup instead of the title
+        for w in wins:
+            for n in walk(ax, w, max_depth=4, max_nodes=300):
+                if n.role == "AXPopUpButton" and m in (_s(n.value) or "").lower():
+                    return w
+        raise AXError(f"No open window matches '{match}'. Open windows: {[w.title for w in wins]}")
+    raise AXError("Say which window (title text or index).")
+
+
+def label_of(ax, n: Node) -> str | None:
+    for cand in (n.title, n.desc, _s(ax.attr(n.el, "AXHelp"))):
+        if cand and cand.strip():
+            return cand.strip()
+    # nearest text sibling before it (Logic's Controls view puts the name left of the control)
+    if n.parent is not None:
+        sibs = children(ax, n.parent)
+        for s in reversed(sibs[: n.index]):
+            if s.role == "AXStaticText":
+                t = _s(s.value) or s.title
+                if t and t.strip() and not _looks_numeric(t):
+                    return t.strip()
+    return None
+
+
+def _looks_numeric(t: str) -> bool:
+    t = t.strip().replace("dB", "").replace("Hz", "").replace("kHz", "").replace("ms", "").replace("%", "").strip()
+    try:
+        float(t.replace(",", "."))
+        return True
+    except ValueError:
+        return t in {"-inf", "+inf", "off", "Off", "On", "on"}
+
+
+def display_of(ax, n: Node) -> str | None:
+    for name in ("AXValueDescription",):
+        v = _s(ax.attr(n.el, name))
+        if v:
+            return v
+    if n.parent is not None:  # value text right after the control
+        sibs = children(ax, n.parent)
+        for s in sibs[n.index + 1: n.index + 3]:
+            if s.role in TEXT_ROLES:
+                t = _s(s.value) or s.title
+                if t and _looks_numeric(t):
+                    return t.strip()
+    return None
+
+
+def describe(ax, n: Node) -> dict[str, Any]:
+    out = {"path": n.path, "role": n.role, "label": label_of(ax, n)}
+    v = n.value
+    out["value"] = _num(v) if _num(v) is not None else _s(v)
+    mn, mx = _num(ax.attr(n.el, "AXMinValue")), _num(ax.attr(n.el, "AXMaxValue"))
+    if mn is not None or mx is not None:
+        out["range"] = [mn, mx]
+    d = display_of(ax, n)
+    if d:
+        out["display"] = d
+    return out
+
+
+# ---------------------------------------------------------------- high level
+
+def list_windows() -> list[dict]:
+    ax = backend()
+    out = []
+    for w in windows(ax):
+        plugin = None
+        for n in walk(ax, w, max_depth=4, max_nodes=200):
+            if n.role == "AXPopUpButton" and n.value and _s(n.value) not in ("Editor", "Controls"):
+                plugin = plugin or _s(n.value)
+        out.append({"index": w.index, "title": w.title, "subrole": _s(ax.attr(w.el, "AXSubrole")),
+                    "header_menu": plugin})
+    return out
+
+
+def dump(window: str | int, max_depth=8, max_nodes=600, text_filter: str = "") -> list[str]:
+    ax = backend()
+    w = window_by(ax, window)
+    lines = []
+    f = text_filter.lower()
+    for n in walk(ax, w, max_depth=max_depth, max_nodes=max_nodes):
+        depth = n.path.count("/")
+        bits = [n.role or "?"]
+        for k, v in (("title", n.title), ("desc", n.desc), ("value", _s(n.value))):
+            if v:
+                bits.append(f'{k}="{v[:60]}"')
+        line = f"{'  ' * depth}{n.path} " + " ".join(bits)
+        if not f or f in line.lower():
+            lines.append(line)
+    return lines
+
+
+def find(text: str, window: str | int | None = None, roles: list[str] | None = None, limit=30) -> list[dict]:
+    ax = backend()
+    wins = [window_by(ax, window)] if window not in (None, "") else windows(ax)
+    t = text.lower()
+    out = []
+    for w in wins:
+        for n in walk(ax, w):
+            if roles and n.role not in roles:
+                continue
+            hay = " ".join(x for x in (n.title, n.desc, _s(n.value), label_of(ax, n) if n.role in ADJUSTABLE else None) if x).lower()
+            if t in hay:
+                out.append({"window": w.title, **describe(ax, n)})
+                if len(out) >= limit:
+                    return out
+    return out
+
+
+def press(path: str) -> dict:
+    ax = backend()
+    n = resolve(ax, path)
+    if not ax.action(n.el, "AXPress"):
+        raise AXError(f"{path} ({n.role}) can't be pressed. Its actions: {ax.actions(n.el)}")
+    time.sleep(0.3)
+    return {"pressed": path, "role": n.role, "label": label_of(ax, n)}
+
+
+def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
+    if not ax.action(popup.el, "AXPress"):
+        return False
+    time.sleep(0.3)
+    c = choice.lower()
+    for n in walk(ax, popup, max_depth=4, max_nodes=400):
+        if n.role == "AXMenuItem" and (n.title or "").lower() == c:
+            ok = ax.action(n.el, "AXPress")
+            time.sleep(0.3)
+            return ok
+    ax.action(popup.el, "AXCancel")
+    return False
+
+
+def controls_view(window: str | int) -> dict:
+    """Switch a plugin window from its custom GUI ('Editor') to Logic's generic Controls view."""
+    ax = backend()
+    w = window_by(ax, window)
+    for n in walk(ax, w, max_depth=5, max_nodes=400):
+        if n.role == "AXPopUpButton" and _s(n.value) in ("Editor", "Controls"):
+            if _s(n.value) == "Controls":
+                return {"window": w.title, "view": "Controls", "changed": False}
+            if _choose_from_popup(ax, n, "Controls"):
+                return {"window": w.title, "view": "Controls", "changed": True}
+            raise AXError("Found the Editor/Controls menu but couldn't choose Controls.")
+    raise AXError(
+        f"No Editor/Controls view menu found in '{w.title}'. Is it a plugin window? "
+        "Use ui_dump on it to see what's there."
+    )
+
+
+def plugin_controls(window: str | int, name_filter: str = "", limit=200) -> dict:
+    ax = backend()
+    w = window_by(ax, window)
+    f = name_filter.lower()
+    items = []
+    for n in walk(ax, w):
+        if n.role in ADJUSTABLE:
+            d = describe(ax, n)
+            if d["label"] in (None, "Editor", "Controls"):
+                continue
+            if f and f not in (d["label"] or "").lower():
+                continue
+            items.append(d)
+            if len(items) >= limit:
+                break
+    note = None
+    if not items:
+        note = ("No labelled controls found. The window is probably showing the plugin's own GUI: "
+                "call plugin_controls_view first.")
+    return {"window": w.title, "controls": items, **({"note": note} if note else {})}
+
+
+def _match_control(ax, w: Node, name: str) -> Node:
+    n_low = name.lower().strip()
+    exact, partial = [], []
+    for n in walk(ax, w):
+        if n.role not in ADJUSTABLE:
+            continue
+        lab = (label_of(ax, n) or "").lower()
+        if not lab:
+            continue
+        if lab == n_low:
+            exact.append(n)
+        elif n_low in lab:
+            partial.append(n)
+    hits = exact or partial
+    if not hits:
+        raise AXError(f"No control named '{name}' in '{w.title}'. Use plugin_controls to see the names.")
+    if len(hits) > 1 and not exact:
+        names = [label_of(ax, h) for h in hits[:10]]
+        raise AXError(f"'{name}' matches several controls: {names}. Use the full name.")
+    return hits[0]
+
+
+def set_value(window: str | int, control: str, value: Any, tolerance: float = 0.01) -> dict:
+    """Set a control by name (or by path like 'w2/0/5'), then read it back."""
+    ax = backend()
+    if "/" in control and control.startswith("w"):
+        n = resolve(ax, control)
+        w = resolve(ax, control.split("/")[0])
+    else:
+        w = window_by(ax, window)
+        n = _match_control(ax, w, control)
+    before = describe(ax, n)
+    role = n.role
+
+    if role == "AXPopUpButton":
+        if not _choose_from_popup(ax, n, str(value)):
+            raise AXError(f"Couldn't choose '{value}' in {before['label']}.")
+    elif role in ("AXCheckBox", "AXRadioButton"):
+        want = str(value).lower() in ("1", "true", "on", "yes")
+        cur = _num(n.value) == 1
+        if want != cur and not ax.action(n.el, "AXPress"):
+            raise AXError(f"Couldn't toggle {before['label']}.")
+    elif role in ("AXTextField", "AXComboBox"):
+        if not ax.set(n.el, "AXValue", str(value)):
+            raise AXError(f"{before['label']} refused the value.")
+        ax.action(n.el, "AXConfirm")
+    else:  # slider / incrementor / value indicator
+        target = _num(value)
+        if target is None:
+            raise AXError(f"{before['label']} needs a number.")
+        ok = ax.set(n.el, "AXValue", target)
+        after = _num(resolve(ax, n.path).value) if ok else None
+        if not ok or after is None or abs(after - target) > max(tolerance, abs(target) * tolerance):
+            _step_towards(ax, n, target)
+    time.sleep(0.15)
+    after = describe(ax, resolve(ax, n.path))
+    return {"window": w.title, "control": before["label"], "before": before, "after": after}
+
+
+def _step_towards(ax, n: Node, target: float, max_steps=400):
+    """Fallback for controls that ignore direct writes: increment/decrement until close."""
+    acts = ax.actions(n.el)
+    if "AXIncrement" not in acts:
+        raise AXError(f"Control {n.path} ignored the value and can't be stepped. Actions: {acts}")
+    last = None
+    for _ in range(max_steps):
+        cur = _num(resolve(ax, n.path).value)
+        if cur is None:
+            break
+        if last is not None and cur == last:
+            break  # hit the end of the range
+        diff = target - cur
+        if abs(diff) < 1e-6:
+            return
+        nxt = ax.action(n.el, "AXIncrement" if diff > 0 else "AXDecrement")
+        if not nxt:
+            break
+        new = _num(resolve(ax, n.path).value)
+        if new is None or (diff > 0 and new >= target) or (diff < 0 and new <= target):
+            return
+        last = cur
+
+
+def open_plugin(track: str, plugin: str) -> dict:
+    """Open a plugin's window from the Mixer by pressing its insert slot.
+
+    Looks for a button whose text mentions the plugin, inside the part of the
+    Mixer that also mentions the track name. Best effort: if Logic's layout
+    differs, use ui_find + ui_press, or ask the user to double-click the slot."""
+    ax = backend()
+    t, p = track.lower(), plugin.lower()
+    for w in windows(ax):
+        for n in walk(ax, w, max_depth=14, max_nodes=8000):
+            if n.role != "AXGroup":
+                continue
+            kids = children(ax, n)
+            texts = " ".join(filter(None, [(k.title or "") + " " + (k.desc or "") + " " + (_s(k.value) or "") for k in kids])).lower()
+            if t not in texts:
+                continue
+            for k in walk(ax, n, max_depth=4, max_nodes=300):
+                lab = " ".join(filter(None, [k.title, k.desc, _s(k.value)])).lower()
+                if p in lab and k.role in ("AXButton", "AXPopUpButton", "AXCheckBox", "AXGroup"):
+                    before = {x.title for x in windows(ax)}
+                    if ax.action(k.el, "AXPress"):
+                        time.sleep(0.6)
+                        new = [x.title for x in windows(ax) if x.title not in before]
+                        return {"track": track, "plugin": plugin, "pressed": k.path, "new_windows": new}
+    raise AXError(
+        f"Couldn't find {plugin} on {track} in the Mixer. Make sure the Mixer is open on the same "
+        "desktop with that strip visible, or double-click the plugin slot yourself."
+    )

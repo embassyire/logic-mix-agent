@@ -16,7 +16,7 @@ An AI mixing assistant that works **inside your Logic Pro project**. You chat wi
   - `listen` records what Logic is playing, live through BlackHole, and measures it. It reports loudness, loudness range, peak, balance and width, plus **harshness** events with timestamps and the worst frequency, **sibilance** bursts, and **speech clarity**.
   - `check_masking` finds where two sources fight. `compare_to_reference` compares the mix with a track you like. `analyse_bounce` does the same measurements on a file.
   - `fader_to_db` / `db_to_fader` convert Logic's raw fader positions to dB and back.
-- **Plugin hands (this repo):** a virtual MIDI controller lets Claude turn **Waves** (or any) plugin knobs that you link once with Logic's Learn. See `set_control`, `nudge_control` and `list_controls`.
+- **Plugin hands (this repo):** Claude reads and sets **any plugin's parameters by name**, Waves included, through Logic's Controls view and macOS Accessibility. No linking is needed ([docs/PLUGIN_CONTROL.md](docs/PLUGIN_CONTROL.md)). Linking knobs over MIDI with Logic's Learn remains as a fallback.
 - **Rules:** the ears server gives Claude its mix-engineer working rules automatically: listen, act, listen again; small moves; check automation; never delete; respect do-not-touch; end with a change log.
 
 ## Setup (macOS, Apple silicon)
@@ -53,7 +53,8 @@ claude
 
 ### 4. Optional setups (do these when you're ready)
 - **Live listening:** [docs/LIVE_LISTENING.md](docs/LIVE_LISTENING.md) (BlackHole + Multi-Output Device, about 10 min)
-- **Waves plugin control:** [docs/WAVES_CONTROL.md](docs/WAVES_CONTROL.md) (strip map + Logic Learn, a few minutes per knob)
+- **Plugin control:** [docs/PLUGIN_CONTROL.md](docs/PLUGIN_CONTROL.md) (nothing to set up; just try it)
+- **MIDI-linked knobs (fallback):** [docs/WAVES_CONTROL.md](docs/WAVES_CONTROL.md)
 
 ### Updating
 ```bash
@@ -88,7 +89,8 @@ logic-mix -i
 - [x] YAML mix briefs
 - [x] Live listening (BlackHole capture)
 - [x] Smarter ears: harshness, sibilance, speech clarity, loudness range, masking, reference matching
-- [x] Waves / third-party plugin control via MIDI Learn + strip map
+- [x] Waves / any plugin control by parameter name, no linking (Accessibility)
+- [x] MIDI Learn fallback with strip map
 - [x] Fader position to dB conversion (calibratable)
 - [ ] Snapshots and undo of the whole mixer state
 - [ ] Profile for recurring service sessions ("prep this week's service")
@@ -96,4 +98,4 @@ logic-mix -i
 
 ## Known limits
 
-Logic has no official API. The Logic tool server can't write third-party plugin parameters (hence the MIDI route), can't open track stacks in Logic 13.0.1 (Option-click a stack triangle yourself), and reports faders as raw positions (converted with the calibration). Plugin controls are one-way, so Claude remembers what it sent but can't read the knob back. Moves can fail if Logic's windows are on another desktop or in an unexpected state. Keep Logic in front and the Mixer open while Claude works.
+Logic has no official API. The Logic tool server can't write third-party plugin parameters (this repo does it through Logic's Controls view, which is new and may need tuning on your Mac), can't open track stacks in Logic 13.0.1 (Option-click a stack triangle yourself), and reports faders as raw positions (converted with the calibration). Plugin controls are one-way, so Claude remembers what it sent but can't read the knob back. Moves can fail if Logic's windows are on another desktop or in an unexpected state. Keep Logic in front and the Mixer open while Claude works.

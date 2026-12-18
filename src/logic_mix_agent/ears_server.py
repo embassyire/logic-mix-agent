@@ -12,11 +12,11 @@ from pathlib import Path
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import analysis, capture, controls, faders
+from . import analysis, ax, capture, controls, faders
 from .brief import brief_to_prompt, load_brief
 from .prompts import SYSTEM_PROMPT
 
-server = MCPServer(name="logic-mix-ears", version="0.3.0", instructions=SYSTEM_PROMPT)
+server = MCPServer(name="logic-mix-ears", version="0.4.0", instructions=SYSTEM_PROMPT)
 
 
 def _j(obj) -> str:
@@ -162,6 +162,82 @@ def learn_control(track: str, control: str, seconds: float = 30) -> str:
 @readable_errors
 def sync_controls() -> str:
     return _j(controls.sync_controls())
+
+
+# ---------------------------------------------------------------- plugins (no linking)
+# Accessibility-based: works on any plugin, Waves included, via Logic's Controls view.
+
+@server.tool(description=(
+    "List Logic's open windows (index, title, header menu). Plugin windows show the "
+    "track name as title and the plugin in header_menu."
+))
+@readable_errors
+def plugin_windows() -> str:
+    return _j(ax.list_windows())
+
+
+@server.tool(description=(
+    "Open a plugin's window from the Mixer, e.g. track='-LEADS BUSS-', plugin='RDeEsser'. "
+    "The Mixer must be open and that strip visible. Best effort; if it fails use "
+    "ui_find/ui_press or ask the user to double-click the slot."
+))
+@readable_errors
+def open_plugin(track: str, plugin: str) -> str:
+    return _j(ax.open_plugin(track, plugin))
+
+
+@server.tool(description=(
+    "Switch a plugin window to Logic's generic Controls view (plain named sliders). "
+    "Needed before reading or setting Waves and other custom-GUI plugins. "
+    "window = title text (e.g. track name) or index from plugin_windows."
+))
+@readable_errors
+def plugin_controls_view(window: str) -> str:
+    return _j(ax.controls_view(window))
+
+
+@server.tool(description=(
+    "Read every parameter in a plugin window (Controls view): name, current value, "
+    "range and the value text Logic displays. Optional name_filter, e.g. 'band 3'."
+))
+@readable_errors
+def plugin_controls(window: str, name_filter: str = "") -> str:
+    return _j(ax.plugin_controls(window, name_filter))
+
+
+@server.tool(description=(
+    "Set a plugin parameter by name in a plugin window, then read it back. Values are "
+    "in the control's own scale as shown by plugin_controls (check 'range' and "
+    "'display' and convert if the slider is 0-1). control may also be an element path "
+    "like 'w2/0/5'. Always compare 'after.display' with what you intended."
+))
+@readable_errors
+def plugin_set(window: str, control: str, value: str) -> str:
+    return _j(ax.set_value(window, control, value))
+
+
+@server.tool(description=(
+    "Low-level: find UI elements in Logic whose text contains `text` (optionally in one "
+    "window, optionally limited to roles like AXButton). Returns paths for ui_press."
+))
+@readable_errors
+def ui_find(text: str, window: str = "", roles: str = "") -> str:
+    return _j(ax.find(text, window or None, [r.strip() for r in roles.split(",") if r.strip()] or None))
+
+
+@server.tool(description="Low-level: press a UI element by path (from ui_find/ui_dump).")
+@readable_errors
+def ui_press(path: str) -> str:
+    return _j(ax.press(path))
+
+
+@server.tool(description=(
+    "Low-level: dump a window's UI tree (paths, roles, titles, values) to understand an "
+    "unfamiliar layout. Use text_filter to narrow it."
+))
+@readable_errors
+def ui_dump(window: str, max_depth: int = 8, text_filter: str = "") -> str:
+    return "\n".join(ax.dump(window, max_depth=max_depth, text_filter=text_filter))
 
 
 # ---------------------------------------------------------------- briefs
