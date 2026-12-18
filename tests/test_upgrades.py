@@ -187,3 +187,23 @@ def test_unknown_control_message(ctl):
     path, _ = ctl
     with pytest.raises(controls.ControlError, match="Mapped"):
         controls.set_control("-SPEECH BUSS-", "nope", 1, path)
+
+
+def test_wait_for_signal(monkeypatch):
+    calls = {"n": 0}
+
+    def rec(n, samplerate, channels, device, dtype):
+        calls["n"] += 1
+        level = 0.0 if calls["n"] < 4 else 0.2  # silence, then the user presses play
+        return np.full((n, channels), level, dtype="float32")
+
+    fake = types.SimpleNamespace(
+        query_devices=lambda i=None: (
+            [{"name": "BlackHole 2ch", "max_input_channels": 2, "default_samplerate": 48000}]
+            if i is None else {"name": "BlackHole 2ch", "max_input_channels": 2, "default_samplerate": 48000}),
+        rec=rec, wait=lambda: None)
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    assert capture.wait_for_signal(5) == pytest.approx(1.0)
+    calls["n"] = -100
+    with pytest.raises(RuntimeError, match="press play|Press play"):
+        capture.wait_for_signal(1)

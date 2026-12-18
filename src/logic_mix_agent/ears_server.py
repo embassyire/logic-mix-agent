@@ -42,13 +42,21 @@ def readable_errors(fn):
     "Record what Logic is playing right now (via the BlackHole virtual device) for "
     "`seconds` (1-120) and analyse it: loudness, peak, balance, width, harshness "
     "events with timestamps and worst frequency, sibilance bursts, speech clarity. "
-    "Start playback with the Logic tools BEFORE calling this. Returns the saved "
-    "capture path so it can be reused (e.g. check_masking)."
+    "Start playback with the Logic tools BEFORE calling this, or set "
+    "wait_for_play_seconds (e.g. 60) to wait until the user presses play in Logic "
+    "themselves; recording starts the moment audio arrives. Use the waiting mode "
+    "whenever the Logic transport tools fail (e.g. Logic not in front). Returns the "
+    "saved capture path so it can be reused (e.g. check_masking)."
 ))
 @readable_errors
-def listen(seconds: float = 15, label: str = "", device: str = "") -> str:
+def listen(seconds: float = 15, label: str = "", device: str = "", wait_for_play_seconds: float = 0) -> str:
+    waited = None
+    if wait_for_play_seconds > 0:
+        waited = capture.wait_for_signal(min(wait_for_play_seconds, 300), device or None)
     path, audio, sr = capture.record(seconds, device or None, label or "capture")
     result = analysis.analyse_signal(audio, sr, str(path))
+    if waited is not None:
+        result["waited_for_play_s"] = round(waited, 1)
     if result["silent"]:
         result["warning"] = ("Capture is silent. Is Logic playing, and is its output set to the "
                              "Multi-Output Device that includes BlackHole?")

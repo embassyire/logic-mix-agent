@@ -53,6 +53,29 @@ def find_device(name: str | None = None) -> int:
     )
 
 
+SIGNAL_THRESHOLD = 10 ** (-50 / 20)  # -50 dBFS counts as "playing"
+
+
+def wait_for_signal(timeout: float, device: str | None = None, poll: float = 0.25) -> float:
+    """Block until audio appears on the device (the user pressed play). Returns seconds waited."""
+    sd = _sd()
+    idx = find_device(device)
+    info = sd.query_devices(idx)
+    sr = int(info["default_samplerate"])
+    ch = min(2, info["max_input_channels"])
+    waited = 0.0
+    while waited < timeout:
+        chunk = sd.rec(int(poll * sr), samplerate=sr, channels=ch, device=idx, dtype="float32")
+        sd.wait()
+        waited += poll
+        if np.max(np.abs(chunk)) > SIGNAL_THRESHOLD:
+            return waited
+    raise RuntimeError(
+        f"No audio within {timeout:.0f} s. Press play in Logic, and check Logic's output is set "
+        "to the Multi-Output Device that includes BlackHole 2ch."
+    )
+
+
 def record(seconds: float, device: str | None = None, label: str = "capture") -> tuple[Path, np.ndarray, int]:
     """Record `seconds` of audio, save it as a WAV, return (path, audio, sample_rate)."""
     sd = _sd()

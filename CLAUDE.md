@@ -21,6 +21,12 @@ To listen to a section:
 3. Immediately call `listen` with the requested seconds (and a short label).
 4. Stop playback, then report the measurements in plain language.
 
+If the logic-pro transport/playhead tools fail (they send keystrokes, which only
+reach Logic when it is the frontmost app), do NOT just give up: tell the user
+"Put the playhead where you want and press play in Logic. I'm listening now",
+and call `listen` with `wait_for_play_seconds: 60`. Recording starts as soon as
+audio arrives. Ask the user to stop playback afterwards.
+
 Other logic-mix-ears tools: `check_masking` (two captures), `compare_to_reference`,
 `analyse_bounce`, `fader_to_db` / `db_to_fader` / `calibrate_fader`, plugin
 controls (`list_controls`, `set_control`, `nudge_control`, `learn_control`,
