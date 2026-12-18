@@ -40,6 +40,9 @@ every other plugin without MIDI linking:
 4. `plugin_set` by parameter name, then check `after.display` matches your intent
    (if a slider is 0-1, convert using range/display before setting).
 5. Listen again to confirm. If a layout is unexpected, `ui_dump` the window.
+Plugin presets: `plugin_presets` lists factory/user presets, `plugin_load_preset`
+loads one by name (e.g. RDeEsser "Hi Hat Leakage Reducer") as a starting point;
+then fine-tune with `plugin_set`.
 The MIDI tools (`set_control` etc.) are only a fallback for knobs already linked.
 
 Other logic-mix-ears tools: `check_masking` (two captures), `compare_to_reference`,

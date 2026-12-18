@@ -216,6 +216,22 @@ def plugin_set(window: str, control: str, value: str) -> str:
     return _j(ax.set_value(window, control, value))
 
 
+@server.tool(description="List a plugin window's presets (factory and user) and the current one.")
+@readable_errors
+def plugin_presets(window: str) -> str:
+    return _j(ax.presets(window))
+
+
+@server.tool(description=(
+    "Load a plugin preset by name (partial match ok), e.g. 'Hi Hat Leakage Reducer'. "
+    "A good starting point before fine-tuning with plugin_set. Read plugin_controls "
+    "before and after so the change log shows what the preset changed."
+))
+@readable_errors
+def plugin_load_preset(window: str, name: str) -> str:
+    return _j(ax.load_preset(window, name))
+
+
 @server.tool(description=(
     "Low-level: find UI elements in Logic whose text contains `text` (optionally in one "
     "window, optionally limited to roles like AXButton). Returns paths for ui_press."

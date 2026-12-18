@@ -70,8 +70,8 @@ def popup(value, options, on_choose):
 
 @pytest.fixture
 def logic():
-    """A plugin window for -LEADS BUSS- / RDeEsser, initially in Editor view, plus a Mixer."""
-    state = {"view": "Editor"}
+    """Mirrors a real Logic 13 plugin window dump (RDeEsser on -LEADS BUSS-), plus a Mixer."""
+    state = {"view": "Editor", "preset": "Untitled"}
     params = El("AXGroup", children=[
         El("AXStaticText", value="Threshold"),
         El("AXSlider", value=-20.0, mn=-60.0, mx=0.0, actions=["AXIncrement", "AXDecrement"]),
@@ -81,17 +81,56 @@ def logic():
         El("AXCheckBox", title="Sidechain", value=0, actions=["AXPress"]),
         El("AXPopUpButton", desc="Mode", value="Split", actions=["AXPress"]),
     ])
-    body = El("AXGroup", children=[])
+
+    def make_menu(owner, options, on_choose):
+        def open_menu(el):
+            items = []
+            for o in options:
+                it = El("AXMenuItem", title=o, actions=["AXPress"])
+                it.on_press = (lambda o: lambda _e: (on_choose(o), owner.kids.clear()))(o)
+                items.append(it)
+            owner.kids[:] = [El("AXMenu", children=items)]
+        return open_menu
+
+    win = El("AXWindow", title="-LEADS BUSS-")
 
     def choose_view(v):
         state["view"] = v
-        view_popup.a["AXValue"] = v
-        body.kids[:] = [params] if v == "Controls" else [El("AXGroup", desc="custom plugin GUI")]
+        view_btn.a["AXTitle"] = v
+        body = [params] if v == "Controls" else []
+        win.kids[:] = header + body
 
-    view_popup = popup("Editor", ["Editor", "Controls"], choose_view)
-    body.kids[:] = [El("AXGroup", desc="custom plugin GUI")]
-    plug_win = El("AXWindow", title="-LEADS BUSS-", children=[
-        El("AXGroup", children=[El("AXPopUpButton", value="RDeEsser Stereo"), view_popup]), body])
+    def choose_preset(p):
+        state["preset"] = p
+        preset.a["AXValue"] = p
+
+    view_btn = El("AXMenuButton", title="Editor", desc="view", actions=["AXShowMenu"])
+    view_btn.on_press = None
+    view_btn.acts = ["AXShowMenu"]
+    preset = El("AXPopUpButton", value="Untitled", actions=["AXPress", "AXCancel"])
+    preset.on_press = make_menu(preset, ["Setting", "Undo", "Load…", "Save", "AU Presets",
+                                         "Pres 0: Renaissance DeEsser Full Reset",
+                                         "Pres17: Hi Hat Leakage Reducer"], choose_preset)
+    header = [
+        El("AXButton", desc="close", actions=["AXPress"]),
+        El("AXCheckBox", title="Button", desc="link", value=0, actions=["AXPress"]),
+        view_btn,
+        El("AXStaticText", value="View:"),
+        El("AXCheckBox", title=" ", desc="bypass", value=1, actions=["AXPress"]),
+        El("AXCheckBox", title="Compare", desc="compare", value=1, actions=["AXPress"]),
+        preset,
+        El("AXStaticText", value="RDeEsser (s)"),
+        El("AXStaticText", value="-LEADS BUSS-"),
+    ]
+    win.kids[:] = list(header)
+    show = make_menu(view_btn, ["Editor", "Controls"], choose_view)
+
+    class ShowMenuAX(FakeAX):
+        def action(self, el, name):
+            if name == "AXShowMenu" and el is view_btn:
+                show(el)
+                return True
+            return super().action(el, name)
 
     opened = {"n": 0}
 
@@ -103,21 +142,22 @@ def logic():
         El("AXStaticText", value="-BGV BUSS-"),
         El("AXButton", desc="F6 Stereo", actions=["AXPress"], on_press=open_win),
     ])
-    mixer = El("AXWindow", title="25thWedNov2026 - Mixer", children=[El("AXGroup", children=[strip])])
-    wins = [mixer, plug_win]
-    ax.set_backend_factory(lambda: FakeAX(wins))
+    mixer = El("AXWindow", title="25thWedNov2026 - Tracks", children=[El("AXGroup", children=[strip])])
+    wins = [win, mixer]
+    ax.set_backend_factory(lambda: ShowMenuAX(wins))
     yield {"state": state, "params": params, "opened": opened, "wins": wins}
     ax.set_backend_factory(None)
 
 
 def test_windows_list_shows_plugin(logic):
     w = ax.list_windows()
-    assert w[1]["title"] == "-LEADS BUSS-" and w[1]["header_menu"] == "RDeEsser Stereo"
+    assert w[0]["title"] == "-LEADS BUSS-" and w[0]["plugin"] == "RDeEsser (s)"
 
 
 def test_editor_view_needs_switch_then_controls_listed(logic):
     r = ax.plugin_controls("leads")
-    assert r["controls"] == [] and "plugin_controls_view" in r["note"]
+    assert all(c["label"] not in ("Threshold",) for c in r["controls"])
+    assert not any(c["label"] == "View:" for c in r["controls"])  # preset menu isn't "View:"
     assert ax.controls_view("-LEADS BUSS-")["changed"] is True
     r = ax.plugin_controls("leads")
     labels = {c["label"]: c for c in r["controls"]}
@@ -165,11 +205,11 @@ def test_open_plugin_from_mixer(logic):
 
 def test_find_and_press_and_dump(logic):
     hits = ax.find("F6", roles=["AXButton"])
-    assert hits and hits[0]["window"].endswith("Mixer")
+    assert hits and hits[0]["window"].endswith("Tracks")
     ax.press(hits[0]["path"])
     assert logic["opened"]["n"] == 1
-    lines = ax.dump("leads", text_filter="popup")
-    assert any("RDeEsser" in l for l in lines)
+    lines = ax.dump("leads", text_filter="menubutton")
+    assert any('title="Editor"' in l for l in lines)
 
 
 def test_stale_path_message(logic):
@@ -177,11 +217,11 @@ def test_stale_path_message(logic):
         ax.press("w9/0")
 
 
-def test_logic13_view_menu_labelled_view_with_odd_value(logic):
-    """Logic 13: the view popup is described 'View:' and reports 'Untitled'."""
-    win = logic["wins"][1]
-    view_popup = win.kids[0].kids[1]
-    view_popup.a["AXValue"] = "Untitled"
-    view_popup.a["AXDescription"] = "View:"
-    assert ax.controls_view("-LEADS BUSS-")["changed"] is True
-    assert any(c["label"] == "Threshold" for c in ax.plugin_controls("leads")["controls"])
+def test_presets_list_and_load(logic):
+    r = ax.presets("leads")
+    assert r["plugin"] == "RDeEsser (s)" and r["current"] == "Untitled"
+    assert "Pres17: Hi Hat Leakage Reducer" in r["presets"] and "Save" not in r["presets"]
+    out = ax.load_preset("leads", "hi hat leakage")
+    assert out["after"] == "Pres17: Hi Hat Leakage Reducer" and logic["state"]["preset"] == out["after"]
+    with pytest.raises(ax.AXError, match="No preset matching"):
+        ax.load_preset("leads", "Banana")

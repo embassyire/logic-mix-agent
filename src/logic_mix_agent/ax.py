@@ -185,11 +185,12 @@ def window_by(ax, match: str | int | None) -> Node:
             return hits[0]
         if len(hits) > 1:
             raise AXError(f"Several windows match '{match}': {[w.title for w in hits]}. Be more specific or use the index.")
-        # plugin windows may carry the plugin name in a header popup instead of the title
-        for w in wins:
-            for n in walk(ax, w, max_depth=4, max_nodes=300):
-                if n.role == "AXPopUpButton" and m in (_s(n.value) or "").lower():
-                    return w
+        # plugin windows carry the plugin name as header text, e.g. "RDeEsser (s)"
+        hits = [w for w in wins if m in (_plugin_name(ax, w) or "").lower()]
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            raise AXError(f"Several windows have '{match}': {[w.title for w in hits]}. Use the track name.")
         raise AXError(f"No open window matches '{match}'. Open windows: {[w.title for w in wins]}")
     raise AXError("Say which window (title text or index).")
 
@@ -201,7 +202,8 @@ def label_of(ax, n: Node) -> str | None:
     # nearest text sibling before it (Logic's Controls view puts the name left of the control)
     if n.parent is not None:
         sibs = children(ax, n.parent)
-        for s in reversed(sibs[: n.index]):
+        if n.index > 0:
+            s = sibs[n.index - 1]
             if s.role == "AXStaticText":
                 t = _s(s.value) or s.title
                 if t and t.strip() and not _looks_numeric(t):
@@ -248,16 +250,21 @@ def describe(ax, n: Node) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- high level
 
+def _plugin_name(ax, w: Node) -> str | None:
+    for n in children(ax, w):
+        if n.role == "AXStaticText":
+            t = _s(n.value) or ""
+            if t and t != w.title and not t.endswith(":"):
+                return t
+    return None
+
+
 def list_windows() -> list[dict]:
     ax = backend()
     out = []
     for w in windows(ax):
-        plugin = None
-        for n in walk(ax, w, max_depth=4, max_nodes=200):
-            if n.role == "AXPopUpButton" and n.value and _s(n.value) not in ("Editor", "Controls"):
-                plugin = plugin or _s(n.value)
         out.append({"index": w.index, "title": w.title, "subrole": _s(ax.attr(w.el, "AXSubrole")),
-                    "header_menu": plugin})
+                    "plugin": _plugin_name(ax, w)})
     return out
 
 
@@ -320,8 +327,12 @@ def _open_menu_items(ax, popup: Node) -> list[Node]:
     return items
 
 
+def _open(ax, el) -> bool:
+    return ax.action(el, "AXPress") or ax.action(el, "AXShowMenu")
+
+
 def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
-    if not ax.action(popup.el, "AXPress"):
+    if not _open(ax, popup.el):
         return False
     time.sleep(0.4)
     c = choice.lower()
@@ -338,7 +349,7 @@ def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
 
 
 def _menu_items(ax, popup: Node) -> list[str]:
-    if not ax.action(popup.el, "AXPress"):
+    if not _open(ax, popup.el):
         return []
     time.sleep(0.4)
     names = [n.title for n in _open_menu_items(ax, popup) if n.title]
@@ -351,13 +362,11 @@ def controls_view(window: str | int) -> dict:
     ax = backend()
     w = window_by(ax, window)
     for n in walk(ax, w, max_depth=5, max_nodes=400):
-        if n.role != "AXPopUpButton":
+        if n.role not in ("AXPopUpButton", "AXMenuButton"):
             continue
-        val = _s(n.value) or ""
-        lab = (label_of(ax, n) or "").lower()
-        # Logic 13 labels it "View:" and may report a value like "Untitled"
-        if val in ("Editor", "Controls") or lab.startswith("view"):
-            if val == "Controls":
+        cur = (n.title if n.role == "AXMenuButton" else _s(n.value)) or ""
+        if (n.desc or "").lower() == "view" or cur in ("Editor", "Controls"):
+            if cur == "Controls":
                 return {"window": w.title, "view": "Controls", "changed": False}
             if _choose_from_popup(ax, n, "Controls"):
                 return {"window": w.title, "view": "Controls", "changed": True}
@@ -502,3 +511,36 @@ def open_plugin(track: str, plugin: str) -> dict:
         f"Couldn't find {plugin} on {track} in the Mixer. Make sure the Mixer is open on the same "
         "desktop with that strip visible, or double-click the plugin slot yourself."
     )
+
+
+def _preset_popup(ax, w: Node) -> Node:
+    for n in children(ax, w):
+        if n.role == "AXPopUpButton" and (n.desc or "").lower() != "view":
+            return n
+    raise AXError(f"No preset menu found in '{w.title}'.")
+
+
+def presets(window: str | int) -> dict:
+    ax = backend()
+    w = window_by(ax, window)
+    pop = _preset_popup(ax, w)
+    names = _menu_items(ax, pop)
+    skip = {"Setting", "Undo", "Redo", "Next", "Previous", "Copy", "Paste", "Load…", "Save", "Save As…",
+            "Save A Copy As…", "Save As Default", "Recall Default", "Delete", "AU Presets"}
+    seen, out = set(), []
+    for nm in names:
+        if nm not in skip and not nm.startswith("Include ") and nm not in seen:
+            seen.add(nm)
+            out.append(nm)
+    return {"window": w.title, "plugin": _plugin_name(ax, w), "current": _s(pop.value), "presets": out}
+
+
+def load_preset(window: str | int, name: str) -> dict:
+    ax = backend()
+    w = window_by(ax, window)
+    pop = _preset_popup(ax, w)
+    before = _s(pop.value)
+    if not _choose_from_popup(ax, pop, name):
+        raise AXError(f"No preset matching '{name}'. Use plugin_presets to see the list.")
+    after = _s(_preset_popup(ax, window_by(ax, window)).value)
+    return {"window": w.title, "plugin": _plugin_name(ax, w), "before": before, "after": after}
