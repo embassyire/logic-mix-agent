@@ -28,15 +28,19 @@ Save the result as a channel strip setting so you can reuse it in every service 
 
 ## 3. Link each knob with Learn
 
-1. Start Claude Code (`claude`) in Terminal. The MIDI controller only exists while it's running.
-2. Ask: *"Open the plugin MIDI port: run list_controls, then learn_control for -SPEECH BUSS- harsh_cut, but wait for my go."*
-3. In Logic, open the **F6** window on -SPEECH BUSS- and **click the Band 3 Range knob**.
-4. Press **⌘L** (Logic Pro → Control Surfaces → **Learn Assignment for "…Range"**).
-5. Tell Claude: *"go"*. It wiggles the controller, Logic catches it, and the knob parks at its default.
-6. Press **⌘L** again to leave Learn mode.
-7. Check: *"Set -SPEECH BUSS- harsh_cut to -6"*. The knob in F6 should move to about −6.
+For each knob:
 
-Repeat for each control. If a Waves knob doesn't respond to the click, switch that plugin window to Logic's generic **Controls** view (the View menu in the plugin header) and click the parameter there.
+1. In Logic, **open the plugin window** (double-click its slot in the Mixer).
+2. In Claude Code, ask: *"Link -LEADS BUSS- deess."* Claude starts the controller wiggling **for 30 seconds**.
+3. Within those 30 seconds, in Logic:
+   - **click the knob** (e.g. RDeEsser Threshold),
+   - press **⌘L** (Logic Pro → Control Surfaces → Learn Assignment for "…"),
+   - wait about **3 seconds**,
+   - press **⌘L** again,
+   - **close the Controller Assignments window** (an open one blocks Claude's other tools).
+4. Check: *"Set -LEADS BUSS- deess to -30"*. The knob should move to about −30.
+
+If a Waves knob doesn't register the click, switch that plugin window to Logic's generic **Controls** view (View menu in the plugin header) and click the parameter there.
 
 > Logic stores these links in its own settings. If you reorder or rename the buses, or move a plugin to another slot, re-learn the affected knobs.
 

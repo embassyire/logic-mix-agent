@@ -167,11 +167,13 @@ def test_set_and_nudge(ctl):
     assert r3["clamped"] and r3["new"] == -18.0
 
 
-def test_nudge_uses_default_then_learn(ctl):
+def test_nudge_uses_default_then_learn(ctl, monkeypatch):
     path, ports = ctl
     r = controls.nudge_control("-LEADS BUSS-", "air", 1.5, path)
     assert r["new"] == pytest.approx(1.5, abs=0.1) and ports[0].sent[-1][0] == 1  # channel 2
-    learned = controls.learn_control("-BGV BUSS-", "deess", path)
+    clock = iter(range(0, 1000))
+    monkeypatch.setattr(controls.time, "monotonic", lambda: next(clock))  # each call = +1 s
+    learned = controls.learn_control("-BGV BUSS-", "deess", path, seconds=3)
     assert learned["parked_at"] == pytest.approx(-20, abs=0.5)
     assert len(ports[0].sent) > 50
 

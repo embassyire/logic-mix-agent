@@ -146,13 +146,16 @@ def nudge_control(track: str, control: str, delta: float) -> str:
 
 
 @server.tool(description=(
-    "Setup helper: wiggle a control's MIDI CC so Logic's Learn mode (⌘L, then click "
-    "the plugin knob) can capture it, then park it at its default. Use only when the "
-    "user is linking knobs."
+    "Setup helper for linking a plugin knob. Keeps wiggling the control's MIDI CC "
+    "for `seconds` (default 30) so the user can, during that time, click the knob in "
+    "Logic and press Cmd-L; Logic's Learn catches it. Then parks it at its default. "
+    "Tell the user BEFORE calling: 'You have 30 seconds: in Logic click the knob, "
+    "press Cmd-L, wait 3 seconds, press Cmd-L again, then close the Controller "
+    "Assignments window.' Use only when the user is linking knobs."
 ))
 @readable_errors
-def learn_control(track: str, control: str) -> str:
-    return _j(controls.learn_control(track, control))
+def learn_control(track: str, control: str, seconds: float = 30) -> str:
+    return _j(controls.learn_control(track, control, seconds=seconds))
 
 
 @server.tool(description="Re-send every remembered plugin value so Logic matches the agent's state.")

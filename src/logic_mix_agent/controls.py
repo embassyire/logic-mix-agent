@@ -194,17 +194,24 @@ def nudge_control(track: str, control: str, delta: float, path: str | None = Non
     return set_control(tname, control, float(cur) + float(delta), path)
 
 
-def learn_control(track: str, control: str, path: str | None = None, sweeps: int = 3) -> dict[str, Any]:
-    """Wiggle the CC so Logic's Learn mode can catch it, then park it at its default."""
+def learn_control(track: str, control: str, path: str | None = None, seconds: float = 30) -> dict[str, Any]:
+    """Keep wiggling the CC for `seconds` so the user has time to click the knob in
+    Logic and press Cmd-L; Logic's Learn catches it. Then park it at its default."""
     smap = load_map(path)
     tname, ch, c = _lookup(smap, track, control)
     name, cc = _port_name(smap), int(c["cc"])
-    for _ in range(sweeps):
-        for v in list(range(0, 128, 8)) + list(range(127, -1, -8)):
+    sweep = list(range(0, 128, 8)) + list(range(127, -1, -8))
+    end = time.monotonic() + max(1.0, min(float(seconds), 120.0))
+    sent = 0
+    while True:
+        for v in sweep:
             MidiOut.cc(name, ch, cc, v)
-            time.sleep(0.01)
+            sent += 1
+            time.sleep(0.03)
+        if time.monotonic() >= end:
+            break
     park = c.get("default")
-    result = {"track": tname, "control": control, "midi": {"channel": ch, "cc": cc}}
+    result = {"track": tname, "control": control, "midi": {"channel": ch, "cc": cc}, "messages_sent": sent}
     if park is not None:
         result["parked_at"] = set_control(tname, control, park, path)["new"]
     return result
