@@ -1,0 +1,75 @@
+# Strip map: which plugin knobs Claude can turn, and how.
+# Copy to ~/logic-mix-agent/strip_map.yaml and edit. See docs/WAVES_CONTROL.md.
+#
+# Each control is linked once in Logic with Learn (⌘L) to the MIDI channel + CC below.
+# min/max must match the range you gave the assignment in Logic (by default the
+# plugin parameter's full range). Claude maps values linearly between them, so
+# check the plugin display after the first move and adjust min/max if it is off.
+
+midi_port: Logic Mix Agent
+
+tracks:
+
+  -SPEECH BUSS-:            # preacher + altar mics
+    channel: 1
+    controls:
+      harsh_cut:
+        cc: 20
+        plugin: Waves F6
+        param: Band 3 Range       # set band 3 to ~3.5 kHz, Q ~1.5, dynamic, threshold low
+        min: -18
+        max: 0
+        unit: dB
+        default: 0
+        description: Dynamic cut around 3-4 kHz. More negative = less harsh/edgy.
+      mud_cut:
+        cc: 21
+        plugin: Waves F6
+        param: Band 2 Gain        # set band 2 to ~300 Hz, Q ~1
+        min: -12
+        max: 6
+        unit: dB
+        default: 0
+        description: Static EQ around 300 Hz. Negative clears boxiness/mud for clarity.
+      deess:
+        cc: 22
+        plugin: Waves RDeEsser
+        param: Threshold
+        min: -60
+        max: 0
+        unit: dB
+        default: -20
+        description: Lower threshold = more de-essing.
+      comp_threshold:
+        cc: 23
+        plugin: Waves Renaissance Compressor
+        param: Threshold
+        min: -60
+        max: 0
+        unit: dB
+        default: -18
+        description: Lower = more compression, more even speech level.
+
+  -LEADS BUSS-:
+    channel: 2
+    controls:
+      harsh_cut: {cc: 20, plugin: Waves F6, param: Band 3 Range, min: -18, max: 0, unit: dB, default: 0,
+                  description: "Dynamic cut around 3-4 kHz on the lead vocals."}
+      air:       {cc: 21, plugin: Waves F6, param: Band 6 Gain, min: -6, max: 6, unit: dB, default: 0,
+                  description: "High shelf ~10 kHz. Positive adds air/sheen."}
+      deess:     {cc: 22, plugin: Waves RDeEsser, param: Threshold, min: -60, max: 0, unit: dB, default: -20,
+                  description: "Lower threshold = more de-essing."}
+
+  -BGV BUSS-:
+    channel: 3
+    controls:
+      harsh_cut: {cc: 20, plugin: Waves F6, param: Band 3 Range, min: -18, max: 0, unit: dB, default: 0,
+                  description: "Dynamic cut around 3-4 kHz across the choir."}
+      deess:     {cc: 22, plugin: Waves RDeEsser, param: Threshold, min: -60, max: 0, unit: dB, default: -20,
+                  description: "Lower threshold = more de-essing."}
+
+  -DRUMZ BUSS-:
+    channel: 4
+    controls:
+      cymbal_tame: {cc: 20, plugin: Waves F6, param: Band 5 Range, min: -12, max: 0, unit: dB, default: 0,
+                    description: "Dynamic cut ~6-8 kHz for splashy cymbals/overheads."}

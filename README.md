@@ -11,9 +11,13 @@ An AI mixing assistant that works **inside your Logic Pro project**. You chat wi
               └──► logic-mix-ears (this repo)              (the ears + briefs)
 ```
 
-- **Hands:** [MongLong0214/logic-pro-mcp](https://github.com/MongLong0214/logic-pro-mcp) drives Logic through MCU, Accessibility, AppleScript and MIDI.
-- **Ears (this repo):** `analyse_bounce` measures a bounced WAV (loudness, peak, crest factor, stereo width, band balance), so Claude can check its work instead of mixing blind. `read_brief` loads a YAML mix brief.
-- **Rules:** the ears server gives Claude its mix-engineer working rules automatically. It reads before writing, saves first, makes small moves, never deletes, respects do-not-touch, and ends with a change log.
+- **Hands:** [MongLong0214/logic-pro-mcp](https://github.com/MongLong0214/logic-pro-mcp) drives Logic: faders, pans, mutes, solos, sends and transport.
+- **Ears (this repo):**
+  - `listen` records what Logic is playing, live through BlackHole, and measures it. It reports loudness, loudness range, peak, balance and width, plus **harshness** events with timestamps and the worst frequency, **sibilance** bursts, and **speech clarity**.
+  - `check_masking` finds where two sources fight. `compare_to_reference` compares the mix with a track you like. `analyse_bounce` does the same measurements on a file.
+  - `fader_to_db` / `db_to_fader` convert Logic's raw fader positions to dB and back.
+- **Plugin hands (this repo):** a virtual MIDI controller lets Claude turn **Waves** (or any) plugin knobs that you link once with Logic's Learn. See `set_control`, `nudge_control` and `list_controls`.
+- **Rules:** the ears server gives Claude its mix-engineer working rules automatically: listen, act, listen again; small moves; check automation; never delete; respect do-not-touch; end with a change log.
 
 ## Setup (macOS, Apple silicon)
 
@@ -33,7 +37,7 @@ git clone https://github.com/embassyire/logic-mix-agent.git ~/logic-mix-agent
 cd ~/logic-mix-agent
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                   # should say 2 passed
+pytest                   # all tests should pass
 ```
 
 ### 3a. Connect to the Claude desktop app
@@ -47,6 +51,16 @@ claude mcp add logic-mix-ears -- ~/logic-mix-agent/.venv/bin/logic-mix-ears
 claude
 ```
 
+### 4. Optional setups (do these when you're ready)
+- **Live listening:** [docs/LIVE_LISTENING.md](docs/LIVE_LISTENING.md) (BlackHole + Multi-Output Device, about 10 min)
+- **Waves plugin control:** [docs/WAVES_CONTROL.md](docs/WAVES_CONTROL.md) (strip map + Logic Learn, a few minutes per knob)
+
+### Updating
+```bash
+cd ~/logic-mix-agent && git pull && source .venv/bin/activate && pip install -e ".[dev]"
+```
+Then restart Claude Code.
+
 ## Using it
 
 Open a **copy** of your session in Logic with the Mixer window showing, then chat:
@@ -55,6 +69,9 @@ Open a **copy** of your session in Logic with the Mixer window showing, then cha
 - *"Turn the lead vocal up 1 dB."*
 - *"Read my brief at ~/logic-mix-agent/briefs/example.yaml and mix to it."*
 - *"I bounced it to ~/Music/Bounces/song_v1.wav. Check it against the brief's targets."*
+- *"Play the second chorus and listen. The BGVs sound harsh. Fix it and check again."* (live listening)
+- *"Are the keys masking the preacher? Check by soloing each."* (live listening)
+- *"The preacher is too edgy. Turn harsh_cut down a bit."* (Waves control)
 
 ## Optional: standalone CLI (API key, pay per use)
 
@@ -68,12 +85,15 @@ logic-mix -i
 ## Roadmap
 
 - [x] Plain-language mixing moves in a live Logic session
-- [x] Ears v1: loudness / peak / crest / width / band-balance analysis
 - [x] YAML mix briefs
-- [ ] Closed loop: Claude triggers the bounce itself, analyses it and refines
-- [ ] Reference-track matching
-- [ ] Per-genre / per-artist mix profiles
+- [x] Live listening (BlackHole capture)
+- [x] Smarter ears: harshness, sibilance, speech clarity, loudness range, masking, reference matching
+- [x] Waves / third-party plugin control via MIDI Learn + strip map
+- [x] Fader position to dB conversion (calibratable)
+- [ ] Snapshots and undo of the whole mixer state
+- [ ] Profile for recurring service sessions ("prep this week's service")
+- [ ] Small app UI on top
 
 ## Known limits
 
-Logic has no official API. Plugin control is limited to what the MCP server can reach through the UI, and moves can fail if Logic's windows are in an unexpected state. Keep Logic in front and the Mixer open while Claude works.
+Logic has no official API. The Logic tool server can't write third-party plugin parameters (hence the MIDI route), can't open track stacks in Logic 13.0.1 (Option-click a stack triangle yourself), and reports faders as raw positions (converted with the calibration). Plugin controls are one-way, so Claude remembers what it sent but can't read the knob back. Moves can fail if Logic's windows are on another desktop or in an unexpected state. Keep Logic in front and the Mixer open while Claude works.
