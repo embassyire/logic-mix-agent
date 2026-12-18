@@ -405,3 +405,9 @@ def test_menu_select_walks_submenus_to_insert_plugin(monkeypatch):
             ax.menu_select("w0/0/0", ["Dynamics", "Expander"])
     finally:
         ax.set_backend_factory(None)
+
+
+def test_strip_context_finds_deep_strip(logic):
+    lines = ax.strip_context("Tracks", "-BGV BUSS-")
+    assert any("F6 Stereo" in l for l in lines) and any("actions=Press" in l for l in lines)
+    assert "Nothing mentioning" in ax.strip_context("Tracks", "NOPE")[0]

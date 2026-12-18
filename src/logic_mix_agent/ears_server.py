@@ -273,6 +273,17 @@ def ui_menu(path: str, items: list[str]) -> str:
     return _j(ax.menu_select(path, items))
 
 
+@server.tool(description=(
+    "Search a whole window (e.g. the main Tracks window with the Mixer) for text like a "
+    "track name ('MASTER/LIMIT BUSS') and show the surrounding channel strip with its "
+    "insert slots, paths and available actions. Use this to find plugin slots to open "
+    "(ui_press) or empty slots to insert into (ui_menu)."
+))
+@readable_errors
+def ui_strip(window: str, text: str) -> str:
+    return "\n".join(ax.strip_context(window, text))
+
+
 @server.tool(description="Low-level: press a UI element by path (from ui_find/ui_dump).")
 @readable_errors
 def ui_press(path: str) -> str:

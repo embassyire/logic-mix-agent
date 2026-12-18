@@ -30,7 +30,8 @@ now" and call `listen` with `wait_for_play_seconds: 60`.
 
 ## Adding a plugin
 
-Find the first empty insert slot on the channel strip with `ui_find` / `ui_dump`,
+Find the channel strip with `ui_strip` (searches the whole window, shows the strip's
+insert slots with paths and actions), then
 then `ui_menu` with its path and the menu items, e.g. ['Dynamics', 'Noise Gate',
 'Mono'] or ['Audio Units', 'Waves', 'C1 gate Mono']. If an item is missed, the
 error lists what's available at that step. Then open the new plugin and set it up
@@ -43,8 +44,9 @@ every other plugin without MIDI linking:
 1. `plugin_windows` to see what's open. Plugin windows are titled with the track
    name; when one track has several plugin windows open, address a window as
    "track / plugin", e.g. "-LEADS BUSS- / F6". If the plugin isn't open, `open_plugin`
-   (track + plugin name). If that fails, use `ui_find` / `ui_press`, or ask the
-   user to double-click the slot.
+   (track + plugin name). If that fails, `ui_strip` the main window for the track
+   name and `ui_press` the plugin's slot; output/master strips may need the user to
+   scroll the Mixer so they're visible. Last resort: ask the user to click the slot.
 2. `plugin_controls_view` to switch it to Logic's Controls view (custom GUIs such
    as Waves can't be read otherwise).
 3. `plugin_controls` to read parameter names, values, ranges and displayed text.

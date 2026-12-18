@@ -532,7 +532,7 @@ def open_plugin(track: str, plugin: str) -> dict:
     ax = backend()
     t, p = track.lower(), plugin.lower()
     for w in windows(ax):
-        for n in walk(ax, w, max_depth=14, max_nodes=8000):
+        for n in walk(ax, w, max_depth=24, max_nodes=60000):
             if n.role != "AXGroup":
                 continue
             kids = children(ax, n)
@@ -852,3 +852,39 @@ def transport(action: str) -> dict:
                     "state": _num(resolve(ax, hit.path).value)}
     found = sorted({(n.desc or n.title) for n in buttons if (n.desc or n.title)})[:80]
     raise AXError(f"No '{action}' button in Logic's control bar. Buttons seen: {found}")
+
+
+def strip_context(window: str | int, text: str, up: int = 2, depth: int = 4, limit: int = 3) -> list[str]:
+    """Search the WHOLE window for elements mentioning `text` (e.g. a track name) and
+    print the surrounding part of the UI (a channel strip with its insert slots)."""
+    ax = backend()
+    w = window_by(ax, window)
+    t = text.lower()
+    out, shown = [], set()
+    for n in walk(ax, w, max_depth=30, max_nodes=80000):
+        hay = " ".join(filter(None, [n.title, n.desc, _s(n.value)])).lower()
+        if t not in hay:
+            continue
+        anc = n
+        for _ in range(up):
+            if anc.parent is not None:
+                anc = anc.parent
+        if anc.path in shown:
+            continue
+        shown.add(anc.path)
+        out.append(f"--- match at {n.path} ({n.role}); context from {anc.path}")
+        base = anc.path.count("/")
+        for m in walk(ax, anc, max_depth=depth, max_nodes=400):
+            bits = [m.role or "?"]
+            for k, v in (("title", m.title), ("desc", m.desc), ("value", _s(m.value))):
+                if v:
+                    bits.append(f'{k}="{v[:50]}"')
+            acts = ax.actions(m.el)
+            if acts and m.role not in ("AXStaticText",):
+                bits.append(f"actions={','.join(a.replace('AX', '') for a in acts)}")
+            out.append(f"{'  ' * (m.path.count('/') - base)}{m.path} " + " ".join(bits))
+        if len(shown) >= limit:
+            break
+    if not out:
+        out.append(f"Nothing mentioning '{text}' in '{w.title}'. Is the Mixer open and that strip visible?")
+    return out

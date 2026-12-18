@@ -6,7 +6,9 @@
   logic-mix-ax presets "<window>"      list the plugin's presets
   logic-mix-ax set "<window>" <param> <value>   e.g. set "-LEADS BUSS-" Threshold "-30 dB"
   logic-mix-ax nudge "<window>" <param> <delta> e.g. nudge "-LEADS BUSS-" Threshold -4
-  logic-mix-ax dump "<window>" [filter] show the raw UI tree (paste this to Claude if stuck)
+  logic-mix-ax dump "<window>" [filter] show the raw UI tree (first part of the window)
+  logic-mix-ax strip "<window>" "<text>"  search the whole window and show the channel
+                                       strip around it, e.g. strip "25thWedNov2026 - Tracks" "MASTER"
 """
 
 import json
@@ -34,6 +36,8 @@ def main() -> None:
             print(json.dumps(ax.nudge(args[1], args[2], float(args[3])), indent=2))
         elif cmd == "presets":
             print(json.dumps(ax.presets(args[1]), indent=2))
+        elif cmd == "strip":
+            print("\n".join(ax.strip_context(args[1], args[2])))
         elif cmd == "dump":
             print("\n".join(ax.dump(args[1], text_filter=args[2] if len(args) > 2 else "")))
         else:
