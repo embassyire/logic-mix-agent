@@ -329,3 +329,14 @@ def test_numeric_set_never_jumps_to_extremes(table_logic):
     assert abs(ax.parse_display(r["after"]) - (-24)) <= 0.1
     assert min(seen) > 1000 and max(seen) < 9900  # stayed near the current/target region
     assert len(seen) < 15
+
+
+def test_two_plugin_windows_on_same_track(table_logic):
+    f6 = El("AXWindow", title="-LEADS BUSS-", children=[El("AXStaticText", value="F6 (s)")])
+    rd = ax.backend().attr(ax.backend().root(), "AXWindows")[0]
+    ax.set_backend_factory(lambda: FakeAX([rd, f6]))
+    with pytest.raises(ax.AXError, match="track / plugin"):
+        ax.plugin_controls("-LEADS BUSS-")
+    assert ax.plugin_controls("-LEADS BUSS- / RDeEsser")["plugin"] == "RDeEsser (s)"
+    assert ax.window_by(ax.backend(), "F6").title == "-LEADS BUSS-"
+    assert ax.window_by(ax.backend(), "-LEADS BUSS- / F6") is not None

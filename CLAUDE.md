@@ -31,7 +31,9 @@ audio arrives. Ask the user to stop playback afterwards.
 
 Use the Accessibility plugin tools from logic-mix-ears — they work on Waves and
 every other plugin without MIDI linking:
-1. `plugin_windows` to see what's open. If the plugin isn't open, `open_plugin`
+1. `plugin_windows` to see what's open. Plugin windows are titled with the track
+   name; when one track has several plugin windows open, address a window as
+   "track / plugin", e.g. "-LEADS BUSS- / F6". If the plugin isn't open, `open_plugin`
    (track + plugin name). If that fails, use `ui_find` / `ui_press`, or ask the
    user to double-click the slot.
 2. `plugin_controls_view` to switch it to Logic's Controls view (custom GUIs such

@@ -178,20 +178,34 @@ def window_by(ax, match: str | int | None) -> Node:
         if 0 <= i < len(wins):
             return wins[i]
         raise AXError(f"No window {i}. Open windows: {[w.title for w in wins]}")
+    if match and " / " in match:  # "track / plugin" when a track has several plugin windows open
+        tpart, ppart = (s.strip().lower() for s in match.split(" / ", 1))
+        hits = [w for w in wins if tpart in (w.title or "").lower()
+                and ppart in (_plugin_name(ax, w) or "").lower()]
+        if len(hits) == 1:
+            return hits[0]
+        raise AXError(f"No single window matches '{match}'. Open: {_window_labels(ax, wins)}")
     if match:
         m = match.lower()
         hits = [w for w in wins if m in (w.title or "").lower()]
+        if len(hits) > 1:  # same track, several plugins: try the plugin name too
+            by_plugin = [w for w in hits if m in (_plugin_name(ax, w) or "").lower()]
+            if len(by_plugin) == 1:
+                return by_plugin[0]
         if len(hits) == 1:
             return hits[0]
         if len(hits) > 1:
-            raise AXError(f"Several windows match '{match}': {[w.title for w in hits]}. Be more specific or use the index.")
+            raise AXError(
+                f"Several windows match '{match}': {_window_labels(ax, hits)}. "
+                f"Use 'track / plugin', e.g. '{hits[0].title} / {(_plugin_name(ax, hits[0]) or 'plugin').split(' (')[0]}'."
+            )
         # plugin windows carry the plugin name as header text, e.g. "RDeEsser (s)"
         hits = [w for w in wins if m in (_plugin_name(ax, w) or "").lower()]
         if len(hits) == 1:
             return hits[0]
         if len(hits) > 1:
             raise AXError(f"Several windows have '{match}': {[w.title for w in hits]}. Use the track name.")
-        raise AXError(f"No open window matches '{match}'. Open windows: {[w.title for w in wins]}")
+        raise AXError(f"No open window matches '{match}'. Open windows: {_window_labels(ax, wins)}")
     raise AXError("Say which window (title text or index).")
 
 
@@ -257,6 +271,14 @@ def _plugin_name(ax, w: Node) -> str | None:
             if t and t != w.title and not t.endswith(":"):
                 return t
     return None
+
+
+def _window_labels(ax, wins) -> list[str]:
+    out = []
+    for w in wins:
+        pl = _plugin_name(ax, w)
+        out.append(f"{w.title} / {pl.split(' (')[0]}" if pl else (w.title or "?"))
+    return out
 
 
 def list_windows() -> list[dict]:
