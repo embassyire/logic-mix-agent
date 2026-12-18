@@ -854,16 +854,30 @@ def transport(action: str) -> dict:
     raise AXError(f"No '{action}' button in Logic's control bar. Buttons seen: {found}")
 
 
+def _in_track_list(n: Node) -> bool:
+    a = n
+    while a is not None:
+        if (a.desc or "") in ("Tracks header", "Tracks contents"):
+            return True
+        a = a.parent
+    return False
+
+
 def strip_context(window: str | int, text: str, up: int = 2, depth: int = 4, limit: int = 3) -> list[str]:
     """Search the WHOLE window for elements mentioning `text` (e.g. a track name) and
-    print the surrounding part of the UI (a channel strip with its insert slots)."""
+    print the surrounding part of the UI (a channel strip with its insert slots).
+    Matches in the track list (headers/regions) are skipped; use select_track for those."""
     ax = backend()
     w = window_by(ax, window)
     t = text.lower()
     out, shown = [], set()
+    skipped_tracklist = 0
     for n in walk(ax, w, max_depth=30, max_nodes=80000):
         hay = " ".join(filter(None, [n.title, n.desc, _s(n.value)])).lower()
         if t not in hay:
+            continue
+        if _in_track_list(n):
+            skipped_tracklist += 1
             continue
         anc = n
         for _ in range(up):
@@ -874,7 +888,7 @@ def strip_context(window: str | int, text: str, up: int = 2, depth: int = 4, lim
         shown.add(anc.path)
         out.append(f"--- match at {n.path} ({n.role}); context from {anc.path}")
         base = anc.path.count("/")
-        for m in walk(ax, anc, max_depth=depth, max_nodes=400):
+        for m in walk(ax, anc, max_depth=depth, max_nodes=250):
             bits = [m.role or "?"]
             for k, v in (("title", m.title), ("desc", m.desc), ("value", _s(m.value))):
                 if v:
@@ -885,6 +899,47 @@ def strip_context(window: str | int, text: str, up: int = 2, depth: int = 4, lim
             out.append(f"{'  ' * (m.path.count('/') - base)}{m.path} " + " ".join(bits))
         if len(shown) >= limit:
             break
+    if not out and skipped_tracklist:
+        out.append(f"'{text}' is only in the track list (no Mixer strip or inspector shows it). "
+                   "Use select_track to select it so the inspector shows its channel strip, or open "
+                   "the Mixer (X) and scroll it into view, then search again.")
     if not out:
         out.append(f"Nothing mentioning '{text}' in '{w.title}'. Is the Mixer open and that strip visible?")
     return out
+
+
+def select_track(name: str) -> dict:
+    """Select a track by name via its header's 'Has Focus' control, without needing Logic
+    in front. The inspector then shows its channel strip (inserts included)."""
+    ax = backend()
+    w = _main_window(ax)
+    k = name.lower().strip()
+    headers = []
+    for n in walk(ax, w, max_depth=12, max_nodes=20000):
+        if n.role == "AXLayoutItem" and (n.desc or "").startswith("Track ") and _in_track_list(n):
+            headers.append(n)
+    def track_name(h):
+        d = h.desc or ""
+        return d[d.find("\u201c") + 1: d.rfind("\u201d")] if "\u201c" in d else d
+    exact = [h for h in headers if track_name(h).lower() == k]
+    part = [h for h in headers if k in track_name(h).lower()]
+    hits = exact or part
+    if not hits:
+        raise AXError(f"No track named '{name}' in the track list.")
+    if len(hits) > 1 and not exact:
+        raise AXError(f"'{name}' matches several tracks: {[track_name(h) for h in hits[:10]]}")
+    h = hits[0]
+    kids = children(ax, h)
+    focus = next((c for c in kids if c.role == "AXRadioButton" and (c.desc or "") == "Has Focus"), None)
+    btn = next((c for c in kids if c.role == "AXButton" and (c.desc or "").startswith("Track ")), None)
+    pressed = None
+    for c in (focus, btn):
+        if c is not None and ax.action(c.el, "AXPress"):
+            pressed = c.desc
+            break
+    if not pressed:
+        raise AXError(f"Couldn't select '{track_name(h)}'.")
+    time.sleep(0.3)
+    now = next((c for c in children(ax, resolve(ax, h.path)) if (c.desc or "") == "Has Focus"), None)
+    return {"track": track_name(h), "pressed": pressed,
+            "has_focus": None if now is None else _num(now.value)}

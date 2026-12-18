@@ -274,6 +274,17 @@ def ui_menu(path: str, items: list[str]) -> str:
 
 
 @server.tool(description=(
+    "Select a track by name (e.g. 'MASTER/LIMIT BUSS', 'MIX BUSS', 'Lead Vox 1') without "
+    "Logic being in front. The left inspector then shows that track's channel strip with "
+    "its insert slots: then use ui_strip on the main window to find and open its plugins. "
+    "This is the way to reach output/master/bus plugins when the Mixer won't show them."
+))
+@readable_errors
+def select_track(name: str) -> str:
+    return _j(ax.select_track(name))
+
+
+@server.tool(description=(
     "Search a whole window (e.g. the main Tracks window with the Mixer) for text like a "
     "track name ('MASTER/LIMIT BUSS') and show the surrounding channel strip with its "
     "insert slots, paths and available actions. Use this to find plugin slots to open "

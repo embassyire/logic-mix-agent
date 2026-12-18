@@ -411,3 +411,40 @@ def test_strip_context_finds_deep_strip(logic):
     lines = ax.strip_context("Tracks", "-BGV BUSS-")
     assert any("F6 Stereo" in l for l in lines) and any("actions=Press" in l for l in lines)
     assert "Nothing mentioning" in ax.strip_context("Tracks", "NOPE")[0]
+
+
+def _tracklist_window():
+    def header(i, name, focus=0):
+        f = El("AXRadioButton", desc="Has Focus", value=focus, actions=["AXPress"])
+        f.on_press = lambda e: e.a.update(AXValue=1)
+        return El("AXLayoutItem", desc=f"Track {i} \u201c{name}\u201d", actions=["AXShowMenu"], children=[
+            f, El("AXCheckBox", desc="Mute", value=0, actions=["AXPress"]),
+            El("AXButton", desc=f"Track {i} \u201c{name}\u201d", value=0, actions=["AXPress"]),
+            El("AXTextField", desc=name, value=0, actions=["AXPress"])])
+    hdr = El("AXGroup", desc="Tracks header", children=[
+        header(32, "Main Keys L", 1), header(103, "MIX BUSS (no playback)"),
+        header(104, "MASTER/LIMIT BUSS (Music+Vox+PlayBack)")])
+    inspector = El("AXGroup", desc="Inspector", children=[
+        El("AXStaticText", value="MASTER/LIMIT BUSS (Music+Vox+PlayBack)"),
+        El("AXButton", desc="L2 Stereo", actions=["AXPress"])])
+    main = El("AXWindow", title="25thWedNov2026 - Tracks",
+              children=[El("AXScrollArea", children=[hdr]), inspector])
+    main.a["AXSubrole"] = "AXStandardWindow"
+    return main
+
+
+def test_select_track_and_strip_skips_tracklist(monkeypatch):
+    main = _tracklist_window()
+    ax.set_backend_factory(lambda: FakeAX([main]))
+    monkeypatch.setattr(ax.time, "sleep", lambda s: None)
+    try:
+        r = ax.select_track("MASTER/LIMIT BUSS")
+        assert r["track"].startswith("MASTER/LIMIT BUSS") and r["has_focus"] == 1.0
+        lines = ax.strip_context("Tracks", "MASTER")
+        assert any("L2 Stereo" in l for l in lines)
+        assert not any("Tracks header" in l for l in lines)
+        assert "only in the track list" in ax.strip_context("Tracks", "Main Keys L")[0]
+        with pytest.raises(ax.AXError, match="several tracks"):
+            ax.select_track("BUSS")
+    finally:
+        ax.set_backend_factory(None)

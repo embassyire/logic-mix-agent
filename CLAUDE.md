@@ -44,9 +44,10 @@ every other plugin without MIDI linking:
 1. `plugin_windows` to see what's open. Plugin windows are titled with the track
    name; when one track has several plugin windows open, address a window as
    "track / plugin", e.g. "-LEADS BUSS- / F6". If the plugin isn't open, `open_plugin`
-   (track + plugin name). If that fails, `ui_strip` the main window for the track
-   name and `ui_press` the plugin's slot; output/master strips may need the user to
-   scroll the Mixer so they're visible. Last resort: ask the user to click the slot.
+   (track + plugin name). If that fails: `select_track` (works without Logic in
+   front; the inspector then shows that track's strip), then `ui_strip` the main
+   window for the track name and `ui_press` the plugin's slot. This is how to reach
+   MIX BUSS / MASTER plugins. Last resort: ask the user to click the slot.
 2. `plugin_controls_view` to switch it to Logic's Controls view (custom GUIs such
    as Waves can't be read otherwise).
 3. `plugin_controls` to read parameter names, values, ranges and displayed text.
