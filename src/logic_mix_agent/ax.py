@@ -880,8 +880,8 @@ def strip_context(window: str | int, text: str, up: int = 2, depth: int = 4, lim
             skipped_tracklist += 1
             continue
         anc = n
-        for _ in range(up):
-            if anc.parent is not None:
+        for _ in range(up):  # climb a little, but never to the whole window
+            if anc.parent is not None and "/" in anc.parent.path:
                 anc = anc.parent
         if anc.path in shown:
             continue
@@ -889,6 +889,8 @@ def strip_context(window: str | int, text: str, up: int = 2, depth: int = 4, lim
         out.append(f"--- match at {n.path} ({n.role}); context from {anc.path}")
         base = anc.path.count("/")
         for m in walk(ax, anc, max_depth=depth, max_nodes=250):
+            if _in_track_list(m):
+                continue
             bits = [m.role or "?"]
             for k, v in (("title", m.title), ("desc", m.desc), ("value", _s(m.value))):
                 if v:
