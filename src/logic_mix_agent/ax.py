@@ -304,16 +304,35 @@ def press(path: str) -> dict:
     return {"pressed": path, "role": n.role, "label": label_of(ax, n)}
 
 
+def _open_menu_items(ax, popup: Node) -> list[Node]:
+    """Menu items of an opened popup: under the popup, or as a menu attached to the app."""
+    items = [n for n in walk(ax, popup, max_depth=4, max_nodes=400) if n.role == "AXMenuItem"]
+    if items:
+        return items
+    app = Node(ax.root(), "app", "AXApplication", None, None, None)
+    for top in children(ax, app):
+        if top.role == "AXMenu":
+            items += [n for n in walk(ax, top, max_depth=3, max_nodes=400) if n.role == "AXMenuItem"]
+    for w in windows(ax):  # some apps put the open menu inside the window
+        for n in walk(ax, w, max_depth=6, max_nodes=1500):
+            if n.role == "AXMenu":
+                items += [m for m in walk(ax, n, max_depth=3, max_nodes=400) if m.role == "AXMenuItem"]
+    return items
+
+
 def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
     if not ax.action(popup.el, "AXPress"):
         return False
-    time.sleep(0.3)
+    time.sleep(0.4)
     c = choice.lower()
-    for n in walk(ax, popup, max_depth=4, max_nodes=400):
-        if n.role == "AXMenuItem" and (n.title or "").lower() == c:
-            ok = ax.action(n.el, "AXPress")
-            time.sleep(0.3)
-            return ok
+    items = _open_menu_items(ax, popup)
+    for exact in (True, False):
+        for n in items:
+            t = (n.title or "").lower().strip()
+            if (t == c) if exact else (c in t):
+                ok = ax.action(n.el, "AXPress")
+                time.sleep(0.4)
+                return ok
     ax.action(popup.el, "AXCancel")
     return False
 
@@ -321,8 +340,8 @@ def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
 def _menu_items(ax, popup: Node) -> list[str]:
     if not ax.action(popup.el, "AXPress"):
         return []
-    time.sleep(0.3)
-    names = [n.title for n in walk(ax, popup, max_depth=4, max_nodes=400) if n.role == "AXMenuItem" and n.title]
+    time.sleep(0.4)
+    names = [n.title for n in _open_menu_items(ax, popup) if n.title]
     ax.action(popup.el, "AXCancel")
     return names
 
