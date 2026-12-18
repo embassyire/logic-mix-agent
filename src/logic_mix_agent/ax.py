@@ -963,12 +963,20 @@ def _pos(ax, el) -> tuple[float, float]:
     return (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
 
 
-def _mixer_area(ax) -> Node:
+def _mixer_areas(ax) -> list[Node]:
+    """All areas Logic labels 'Mixer': the real Mixer and the inspector's channel strips.
+    Biggest first (the real Mixer usually shows many strips, the inspector two)."""
     w = _main_window(ax)
-    for n in walk(ax, w, max_depth=10, max_nodes=20000):
-        if n.role == "AXLayoutArea" and (n.desc or "") == "Mixer":
-            return n
-    raise AXError("The Mixer isn't open in Logic's main window. Ask the user to press X.")
+    areas = [n for n in walk(ax, w, max_depth=10, max_nodes=20000)
+             if n.role == "AXLayoutArea" and (n.desc or "") == "Mixer"]
+    if not areas:
+        raise AXError("The Mixer isn't open in Logic's main window. Ask the user to press X.")
+    # the real Mixer scrolls sideways; the inspector's two strips don't. Then most strips.
+    return sorted(areas, key=lambda a: (_scroll_area(a) is None, -len(children(ax, a))))
+
+
+def _mixer_area(ax) -> Node:
+    return _mixer_areas(ax)[0]
 
 
 def _strip_name(ax, strip: Node) -> str | None:
@@ -996,27 +1004,36 @@ def _find_strip(ax, track: str) -> Node:
     k = track.lower().strip()
 
     def look():
-        area = _mixer_area(ax)
-        strips = _strips(ax, area)
+        areas = _mixer_areas(ax)
+        strips = [x for a in areas for x in _strips(ax, a)]
         exact = [s for nm, s in strips if nm.lower() == k]
         part = [s for nm, s in strips if k in nm.lower()]
-        return area, strips, (exact or part)
+        return areas, strips, (exact or part)
 
-    area, strips, hits = look()
+    areas, strips, hits = look()
     if hits:
         return hits[0]
-    sa = _scroll_area(area)
-    if sa is not None:  # off-screen: page through the Mixer both ways
+    # off-screen: page through each Mixer area's scroll view, both ways
+    for idx in range(len(areas)):
+        sa = _scroll_area(areas[idx])
+        if sa is None:
+            continue
         for direction in ("AXScrollRightByPage", "AXScrollLeftByPage"):
             for _ in range(25):
                 if not ax.action(sa.el, direction):
                     break
                 time.sleep(0.15)
-                area, strips, hits = look()
+                areas, strips, hits = look()
                 if hits:
                     return hits[0]
-                sa = _scroll_area(area) or sa
-    raise AXError(f"No Mixer strip named '{track}'. Visible strips: {[nm for nm, _ in strips][:40]}")
+                if idx < len(areas):
+                    sa = _scroll_area(areas[idx]) or sa
+    names = [nm for nm, _ in strips][:40]
+    hint = ""
+    if len(areas) == 1 and len(names) <= 2:
+        hint = (" Only the inspector's strips are visible, so the Mixer itself seems closed: "
+                "ask the user to press X in Logic.")
+    raise AXError(f"No Mixer strip named '{track}'. Visible strips: {names}.{hint}")
 
 
 def _slots(ax, strip: Node):
@@ -1035,9 +1052,13 @@ def _slots(ax, strip: Node):
 def mixer_strips() -> list[dict]:
     ax = backend()
     out = []
-    for nm, s in _strips(ax, _mixer_area(ax)):
-        f, e = _slots(ax, s)
-        out.append({"name": nm, "plugins": len(f), "empty_slots": len(e), "path": s.path})
+    areas = _mixer_areas(ax)
+    for i, a in enumerate(areas):
+        where = "mixer" if (_scroll_area(a) is not None or len(children(ax, a)) > 2) else "inspector"
+        for nm, s in _strips(ax, a):
+            f, e = _slots(ax, s)
+            out.append({"name": nm, "where": where, "plugins": len(f), "empty_slots": len(e),
+                        "path": s.path})
     return out
 
 

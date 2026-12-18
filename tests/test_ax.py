@@ -488,7 +488,9 @@ def test_mixer_strips_open_scroll_and_insert(monkeypatch):
                  _strip("MASTER/LIMIT BUSS (Music+Vox+PlayBack)", 2, 6, on_open=on_open)]
     area = El("AXLayoutArea", desc="Mixer", children=list(visible))
     scroll = El("AXScrollArea", actions=["AXScrollRightByPage", "AXScrollLeftByPage"], children=[area])
-    main = El("AXWindow", title="25thWedNov2026 - Tracks", children=[El("AXGroup", children=[scroll])])
+    inspector = El("AXLayoutArea", desc="Mixer", children=[_strip("OVH R", 0, 1), _strip("-OVH BUSS-", 0, 1)])
+    main = El("AXWindow", title="25thWedNov2026 - Tracks",
+              children=[El("AXGroup", children=[inspector]), El("AXGroup", children=[scroll])])
     main.a["AXSubrole"] = "AXStandardWindow"
     wins = [main]
 
@@ -497,13 +499,16 @@ def test_mixer_strips_open_scroll_and_insert(monkeypatch):
             if el is scroll and name == "AXScrollRightByPage":
                 area.kids[:] = offscreen
                 return True
+            if name == "AXScrollRightByPage":
+                return False
             return super().action(el, name)
 
     ax.set_backend_factory(lambda: MixAX(wins))
     monkeypatch.setattr(ax.time, "sleep", lambda s: None)
     try:
-        names = [s["name"] for s in ax.mixer_strips()]
-        assert names == ["Electric Gtr 2", "Alto 1"]
+        ms = ax.mixer_strips()
+        assert [s["name"] for s in ms if s["where"] == "mixer"] == ["Electric Gtr 2", "Alto 1"]
+        assert [s["name"] for s in ms if s["where"] == "inspector"] == ["OVH R", "-OVH BUSS-"]
         r = ax.strip_plugins("MASTER/LIMIT BUSS")
         assert r["plugins"] == 2 and r["empty_slots"] == 6
         assert r["opened_windows"] == ["MASTER/LIMIT BUSS (Music+Vox+PlayBack) / L2",
