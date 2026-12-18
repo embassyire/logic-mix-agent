@@ -38,11 +38,24 @@ class MacAX:
         self.AS = AS
         self.app = AS.AXUIElementCreateApplication(pid)
         AS.AXUIElementSetMessagingTimeout(self.app, 3.0)
-        if not AS.AXIsProcessTrusted():
+        # Don't trust AXIsProcessTrusted alone: try a real read. If macOS blocks it,
+        # ask macOS to show its permission prompt, which adds the right entry.
+        err, _ = AS.AXUIElementCopyAttributeValue(self.app, "AXWindows", None)
+        if err == -25211:  # kAXErrorAPIDisabled: no Accessibility permission
+            try:
+                AS.AXIsProcessTrustedWithOptions({AS.kAXTrustedCheckOptionPrompt: True})
+            except Exception:
+                pass
+            import os
+            import sys
+
+            py = os.path.realpath(sys.executable)
             raise AXError(
-                "Accessibility permission is missing for the app running this server "
-                "(Terminal). System Settings → Privacy & Security → Accessibility → Terminal on, "
-                "then quit and reopen Terminal."
+                "macOS is blocking Accessibility for this tool. A system prompt should have "
+                "appeared: click Open System Settings and switch on the new entry (it may be "
+                "called Python or python3.12). If no prompt appeared: System Settings → Privacy "
+                f"& Security → Accessibility → + → press Cmd-Shift-G, paste {py} , add it and "
+                "switch it on. Then quit and reopen Terminal and try again."
             )
 
     def root(self):
