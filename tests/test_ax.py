@@ -448,3 +448,75 @@ def test_select_track_and_strip_skips_tracklist(monkeypatch):
             ax.select_track("BUSS")
     finally:
         ax.set_backend_factory(None)
+
+
+# ---------------------------------------------------------------- Mixer strips (real Logic 13 layout)
+
+def _strip(name, n_plugins, n_empty, y0=100, on_open=None):
+    kids = [El("AXTextField", desc="name", value=name),
+            El("AXButton", desc="mute", value="off", actions=["AXPress"]),
+            El("AXSlider", desc="volume fader", value=150.0)]
+    y = y0
+    for _ in range(n_empty):  # Logic lists empty slots first in AX order
+        b = El("AXButton", desc="audio plug-in", actions=["AXPress", "AXShowMenu"])
+        b.a["AXPosition"] = f"<AXValue> {{value = x:10.000000 y:{y + 500:.6f} type = kAXValueCGPointType}}"
+        kids.append(b)
+        y += 20
+    for i in range(n_plugins):
+        opn = El("AXButton", desc="open", actions=["AXPress"],
+                 on_press=(lambda i: lambda e: on_open and on_open(name, i))(i))
+        g = El("AXGroup", desc="audio plug-in", children=[
+            El("AXCheckBox", desc="bypass", value="True", actions=["AXPress"]), opn,
+            El("AXButton", desc="list", actions=["AXPress"])])
+        g.a["AXPosition"] = f"<AXValue> {{value = x:10.000000 y:{y0 + 20 * i:.6f} type = kAXValueCGPointType}}"
+        kids.append(g)
+    return El("AXLayoutItem", desc="92 26 4", actions=["AXShowMenu"], children=kids)
+
+
+def test_mixer_strips_open_scroll_and_insert(monkeypatch):
+    opened_wins = []
+    plugin_names = {"MASTER/LIMIT BUSS (Music+Vox+PlayBack)": ["L2 (s)", "PuigTec EQP1A (s)"]}
+
+    def on_open(track, i):
+        w = El("AXWindow", title=track, children=[El("AXStaticText", value=plugin_names[track][i])])
+        w.a["AXSubrole"] = "AXDialog"
+        wins.insert(0, w)
+        opened_wins.append(track)
+
+    visible = [_strip("Electric Gtr 2", 3, 5), _strip("Alto 1", 3, 5)]
+    offscreen = [_strip("MIX BUSS (no playback)", 1, 7),
+                 _strip("MASTER/LIMIT BUSS (Music+Vox+PlayBack)", 2, 6, on_open=on_open)]
+    area = El("AXLayoutArea", desc="Mixer", children=list(visible))
+    scroll = El("AXScrollArea", actions=["AXScrollRightByPage", "AXScrollLeftByPage"], children=[area])
+    main = El("AXWindow", title="25thWedNov2026 - Tracks", children=[El("AXGroup", children=[scroll])])
+    main.a["AXSubrole"] = "AXStandardWindow"
+    wins = [main]
+
+    class MixAX(FakeAX):
+        def action(self, el, name):
+            if el is scroll and name == "AXScrollRightByPage":
+                area.kids[:] = offscreen
+                return True
+            return super().action(el, name)
+
+    ax.set_backend_factory(lambda: MixAX(wins))
+    monkeypatch.setattr(ax.time, "sleep", lambda s: None)
+    try:
+        names = [s["name"] for s in ax.mixer_strips()]
+        assert names == ["Electric Gtr 2", "Alto 1"]
+        r = ax.strip_plugins("MASTER/LIMIT BUSS")
+        assert r["plugins"] == 2 and r["empty_slots"] == 6
+        assert r["opened_windows"] == ["MASTER/LIMIT BUSS (Music+Vox+PlayBack) / L2",
+                                       "MASTER/LIMIT BUSS (Music+Vox+PlayBack) / PuigTec EQP1A"]
+        # insert picks the empty slot just below the existing plug-ins (smallest y below them)
+        chosen = {}
+        monkeypatch.setattr(ax, "menu_select", lambda path, items: chosen.update(path=path) or {"chose": items})
+        out = ax.insert_plugin("MIX BUSS", ["Dynamics", "Compressor", "Stereo"])
+        assert out["chose"] == ["Dynamics", "Compressor", "Stereo"]
+        strip = ax.resolve(ax.backend(), chosen["path"].rsplit("/", 1)[0])
+        slot_el = ax.resolve(ax.backend(), chosen["path"]).el
+        assert slot_el.a["AXRole"] == "AXButton" and "y:600" in slot_el.a["AXPosition"]
+        with pytest.raises(ax.AXError, match="No Mixer strip"):
+            ax.strip_plugins("Banjo")
+    finally:
+        ax.set_backend_factory(None)

@@ -28,14 +28,18 @@ To listen to a section:
 If you can't start playback, tell the user "Press play in Logic, I'm listening
 now" and call `listen` with `wait_for_play_seconds: 60`.
 
-## Adding a plugin
+## Reaching plugins on any channel (incl. MIX BUSS / MASTER)
 
-Find the channel strip with `ui_strip` (searches the whole window, shows the strip's
-insert slots with paths and actions), then
-then `ui_menu` with its path and the menu items, e.g. ['Dynamics', 'Noise Gate',
-'Mono'] or ['Audio Units', 'Waves', 'C1 gate Mono']. If an item is missed, the
-error lists what's available at that step. Then open the new plugin and set it up
-with the plugin tools. Say in the change log which plugin you added and where.
+- `strip_plugins(track)` opens every plug-in on that Mixer strip, scrolling the
+  Mixer to off-screen strips (outputs, master) automatically, and returns the
+  windows as "track / plugin". The Mixer must be open (X).
+- `insert_plugin(track, items)` adds a plug-in in the first empty slot after the
+  existing ones, e.g. items ['Dynamics', 'Noise Gate', 'Mono'] or ['Audio Units',
+  'Waves', 'C1 gate Mono']. On a miss the error lists the menu items there.
+- `mixer_strips` lists the strips in view. Low-level fallbacks: `ui_strip`,
+  `ui_menu`, `ui_press`.
+Changes to MASTER/LIMIT BUSS affect everything incl. livestream loudness: say so
+and confirm with the user before changing the master.
 
 ## Changing plugin settings (any plugin, no linking)
 
@@ -44,10 +48,8 @@ every other plugin without MIDI linking:
 1. `plugin_windows` to see what's open. Plugin windows are titled with the track
    name; when one track has several plugin windows open, address a window as
    "track / plugin", e.g. "-LEADS BUSS- / F6". If the plugin isn't open, `open_plugin`
-   (track + plugin name). If that fails: `select_track` (works without Logic in
-   front; the inspector then shows that track's strip), then `ui_strip` the main
-   window for the track name and `ui_press` the plugin's slot. This is how to reach
-   MIX BUSS / MASTER plugins. Last resort: ask the user to click the slot.
+   (track + plugin name). Best: `strip_plugins(track)` opens all of a strip's
+   plug-ins. Last resort: ask the user to click the slot.
 2. `plugin_controls_view` to switch it to Logic's Controls view (custom GUIs such
    as Waves can't be read otherwise).
 3. `plugin_controls` to read parameter names, values, ranges and displayed text.

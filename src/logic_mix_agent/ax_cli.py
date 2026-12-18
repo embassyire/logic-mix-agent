@@ -7,6 +7,8 @@
   logic-mix-ax set "<window>" <param> <value>   e.g. set "-LEADS BUSS-" Threshold "-30 dB"
   logic-mix-ax nudge "<window>" <param> <delta> e.g. nudge "-LEADS BUSS-" Threshold -4
   logic-mix-ax select "<track name>"   select a track (its strip appears in the inspector)
+  logic-mix-ax strips                  list Mixer strips in view
+  logic-mix-ax open "<track name>"     open every plug-in on that Mixer strip
   logic-mix-ax dump "<window>" [filter] show the raw UI tree (first part of the window)
   logic-mix-ax strip "<window>" "<text>"  search the whole window and show the channel
                                        strip around it, e.g. strip "25thWedNov2026 - Tracks" "MASTER"
@@ -37,6 +39,10 @@ def main() -> None:
             print(json.dumps(ax.nudge(args[1], args[2], float(args[3])), indent=2))
         elif cmd == "presets":
             print(json.dumps(ax.presets(args[1]), indent=2))
+        elif cmd == "strips":
+            print(json.dumps(ax.mixer_strips(), indent=2))
+        elif cmd == "open":
+            print(json.dumps(ax.strip_plugins(args[1]), indent=2))
         elif cmd == "select":
             print(json.dumps(ax.select_track(args[1]), indent=2))
         elif cmd == "strip":

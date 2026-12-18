@@ -945,3 +945,143 @@ def select_track(name: str) -> dict:
     now = next((c for c in children(ax, resolve(ax, h.path)) if (c.desc or "") == "Has Focus"), None)
     return {"track": track_name(h), "pressed": pressed,
             "has_focus": None if now is None else _num(now.value)}
+
+
+# ---------------------------------------------------------------- Mixer strips (Logic 13 layout)
+# Mixer = AXLayoutArea desc="Mixer"; each strip is an AXLayoutItem whose child
+# AXTextField desc="name" holds the track name. A filled insert slot is an AXGroup
+# desc="audio plug-in" with [bypass, open, list]; an empty slot is an AXButton
+# desc="audio plug-in" that opens the plug-in menu. Logic only lists strips that are
+# scrolled into view, so we scroll the Mixer to find off-screen ones (outputs, master).
+
+_POS = re.compile(r"x:\s*(-?[\d.]+)\s+y:\s*(-?[\d.]+)")
+
+
+def _pos(ax, el) -> tuple[float, float]:
+    v = ax.attr(el, "AXPosition")
+    m = _POS.search(str(v)) if v is not None else None
+    return (float(m.group(1)), float(m.group(2))) if m else (0.0, 0.0)
+
+
+def _mixer_area(ax) -> Node:
+    w = _main_window(ax)
+    for n in walk(ax, w, max_depth=10, max_nodes=20000):
+        if n.role == "AXLayoutArea" and (n.desc or "") == "Mixer":
+            return n
+    raise AXError("The Mixer isn't open in Logic's main window. Ask the user to press X.")
+
+
+def _strip_name(ax, strip: Node) -> str | None:
+    for c in children(ax, strip):
+        if c.role == "AXTextField" and (c.desc or "") == "name":
+            return _s(c.value)
+    return None
+
+
+def _strips(ax, area: Node) -> list[tuple[str, Node]]:
+    return [(nm, s) for s in children(ax, area) if s.role == "AXLayoutItem"
+            for nm in [_strip_name(ax, s)] if nm]
+
+
+def _scroll_area(area: Node) -> Node | None:
+    a = area.parent
+    while a is not None:
+        if a.role == "AXScrollArea":
+            return a
+        a = a.parent
+    return None
+
+
+def _find_strip(ax, track: str) -> Node:
+    k = track.lower().strip()
+
+    def look():
+        area = _mixer_area(ax)
+        strips = _strips(ax, area)
+        exact = [s for nm, s in strips if nm.lower() == k]
+        part = [s for nm, s in strips if k in nm.lower()]
+        return area, strips, (exact or part)
+
+    area, strips, hits = look()
+    if hits:
+        return hits[0]
+    sa = _scroll_area(area)
+    if sa is not None:  # off-screen: page through the Mixer both ways
+        for direction in ("AXScrollRightByPage", "AXScrollLeftByPage"):
+            for _ in range(25):
+                if not ax.action(sa.el, direction):
+                    break
+                time.sleep(0.15)
+                area, strips, hits = look()
+                if hits:
+                    return hits[0]
+                sa = _scroll_area(area) or sa
+    raise AXError(f"No Mixer strip named '{track}'. Visible strips: {[nm for nm, _ in strips][:40]}")
+
+
+def _slots(ax, strip: Node):
+    filled, empty = [], []
+    for c in children(ax, strip):
+        if (c.desc or "") != "audio plug-in":
+            continue
+        if c.role == "AXGroup":
+            filled.append(c)
+        elif c.role == "AXButton":
+            empty.append(c)
+    key = lambda n: _pos(ax, n.el)[1]
+    return sorted(filled, key=key), sorted(empty, key=key)
+
+
+def mixer_strips() -> list[dict]:
+    ax = backend()
+    out = []
+    for nm, s in _strips(ax, _mixer_area(ax)):
+        f, e = _slots(ax, s)
+        out.append({"name": nm, "plugins": len(f), "empty_slots": len(e), "path": s.path})
+    return out
+
+
+def strip_plugins(track: str, open_windows: bool = True) -> dict:
+    """List a strip's plug-in slots in order and (by default) open each plug-in window.
+    Plug-in names come from the opened windows' headers."""
+    ax = backend()
+    strip = _find_strip(ax, track)
+    name = _strip_name(ax, strip)
+    filled, empty = _slots(ax, strip)
+    seen = {(w.title, _plugin_name(ax, w)) for w in windows(ax)}
+    slots, opened = [], []
+    for i, g in enumerate(filled, 1):
+        kids = children(ax, g)
+        byp = next((k for k in kids if (k.desc or "") == "bypass"), None)
+        opn = next((k for k in kids if (k.desc or "") == "open"), None)
+        info = {"slot": i, "bypass_button": None if byp is None else _s(byp.value)}
+        if open_windows and opn is not None:
+            ax.action(opn.el, "AXPress")
+            time.sleep(0.4)
+            for w in windows(ax):  # the window that appeared belongs to this slot
+                key = (w.title, _plugin_name(ax, w))
+                if key not in seen and _plugin_name(ax, w):
+                    seen.add(key)
+                    info["window"] = f"{w.title} / {_plugin_name(ax, w).split(' (')[0]}"
+                    opened.append(info["window"])
+        slots.append(info)
+    return {"track": name, "plugins": len(filled), "empty_slots": len(empty), "slots": slots,
+            "opened_windows": opened,
+            "note": "Address each window as 'track / plugin' with the plugin tools."}
+
+
+def insert_plugin(track: str, items: list[str]) -> dict:
+    """Insert a plug-in into the first empty slot after the strip's existing plug-ins,
+    choosing it through the plug-in menu, e.g. ['Dynamics', 'Noise Gate', 'Mono']."""
+    ax = backend()
+    strip = _find_strip(ax, track)
+    filled, empty = _slots(ax, strip)
+    if not empty:
+        raise AXError(f"No empty insert slot on '{_strip_name(ax, strip)}'.")
+    last_y = max((_pos(ax, g.el)[1] for g in filled), default=-1e9)
+    below = [e for e in empty if _pos(ax, e.el)[1] > last_y]
+    slot = (below or empty)[0]
+    r = menu_select(slot.path, items)
+    after_f, _ = _slots(ax, _find_strip(ax, track))
+    return {"track": _strip_name(ax, strip), "chose": r["chose"],
+            "plugins_before": len(filled), "plugins_after": len(after_f)}

@@ -274,6 +274,36 @@ def ui_menu(path: str, items: list[str]) -> str:
 
 
 @server.tool(description=(
+    "List the Mixer strips currently in view: name, number of plug-ins, empty slots."
+))
+@readable_errors
+def mixer_strips() -> str:
+    return _j(ax.mixer_strips())
+
+
+@server.tool(description=(
+    "Open every plug-in on a Mixer strip by track name (e.g. 'MASTER/LIMIT BUSS', "
+    "'MIX BUSS', '-BASS BUSS-'). Scrolls the Mixer to find off-screen strips. Returns "
+    "the opened windows as 'track / plugin' for plugin_controls / plugin_set. Set "
+    "open_windows=false to only count the slots."
+))
+@readable_errors
+def strip_plugins(track: str, open_windows: bool = True) -> str:
+    return _j(ax.strip_plugins(track, open_windows))
+
+
+@server.tool(description=(
+    "Insert a plug-in on a Mixer strip, in the first empty slot after its existing "
+    "plug-ins, choosing through the plug-in menu: e.g. track='Lead Vox 1', items="
+    "['Dynamics', 'Noise Gate', 'Mono'] or ['Audio Units', 'Waves', 'C1 gate Mono']. "
+    "On a miss, the error lists the menu items available at that step."
+))
+@readable_errors
+def insert_plugin(track: str, items: list[str]) -> str:
+    return _j(ax.insert_plugin(track, items))
+
+
+@server.tool(description=(
     "Select a track by name (e.g. 'MASTER/LIMIT BUSS', 'MIX BUSS', 'Lead Vox 1') without "
     "Logic being in front. The left inspector then shows that track's channel strip with "
     "its insert slots: then use ui_strip on the main window to find and open its plugins. "
