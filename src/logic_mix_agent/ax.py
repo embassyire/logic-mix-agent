@@ -331,12 +331,24 @@ def _open(ax, el) -> bool:
     return ax.action(el, "AXPress") or ax.action(el, "AXShowMenu")
 
 
+def _items_after_open(ax, popup: Node) -> list[Node]:
+    """Open a popup and wait (up to ~2 s, reopening once) for its items to appear."""
+    for attempt in range(2):
+        if not _open(ax, popup.el):
+            return []
+        for _ in range(10):
+            time.sleep(0.2)
+            items = _open_menu_items(ax, popup)
+            if items:
+                return items
+        ax.action(popup.el, "AXCancel")
+        time.sleep(0.2)
+    return []
+
+
 def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
-    if not _open(ax, popup.el):
-        return False
-    time.sleep(0.4)
     c = choice.lower()
-    items = _open_menu_items(ax, popup)
+    items = _items_after_open(ax, popup)
     for exact in (True, False):
         for n in items:
             t = (n.title or "").lower().strip()
@@ -349,10 +361,7 @@ def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
 
 
 def _menu_items(ax, popup: Node) -> list[str]:
-    if not _open(ax, popup.el):
-        return []
-    time.sleep(0.4)
-    names = [n.title for n in _open_menu_items(ax, popup) if n.title]
+    names = [n.title for n in _items_after_open(ax, popup) if n.title]
     ax.action(popup.el, "AXCancel")
     return names
 
@@ -382,6 +391,11 @@ def plugin_controls(window: str | int, name_filter: str = "", limit=200) -> dict
     ax = backend()
     w = window_by(ax, window)
     f = name_filter.lower()
+    params = _table_params(ax, w)
+    if params:
+        info = [_param_info(ax, p) for p in params if not f or f in p.name.lower()]
+        return {"window": w.title, "plugin": _plugin_name(ax, w), "parameters": info[:limit],
+                "note": "Set values in the units shown in 'display' (e.g. '-30 dB', '8 kHz', 'BandPass')."}
     items = []
     for n in walk(ax, w):
         if n.role in ADJUSTABLE:
@@ -425,6 +439,10 @@ def _match_control(ax, w: Node, name: str) -> Node:
 def set_value(window: str | int, control: str, value: Any, tolerance: float = 0.01) -> dict:
     """Set a control by name (or by path like 'w2/0/5'), then read it back."""
     ax = backend()
+    if not ("/" in control and control.startswith("w")):
+        w0 = window_by(ax, window)
+        if _table_params(ax, w0):
+            return _set_table_param(ax, w0, _find_param(ax, w0, control), value)
     if "/" in control and control.startswith("w"):
         n = resolve(ax, control)
         w = resolve(ax, control.split("/")[0])
@@ -544,3 +562,189 @@ def load_preset(window: str | int, name: str) -> dict:
         raise AXError(f"No preset matching '{name}'. Use plugin_presets to see the list.")
     after = _s(_preset_popup(ax, window_by(ax, window)).value)
     return {"window": w.title, "plugin": _plugin_name(ax, w), "before": before, "after": after}
+
+
+# ---------------------------------------------------------------- Logic 13 Controls view table
+# Each parameter is AXRow > AXCell > [AXStaticText "Name:", AXGroup value="<display>"
+# (> AXSlider), AXSlider (the editable control, internal scale)]. Meters have no
+# standalone slider and are read-only. The internal scale is unknown, so values are
+# set by searching the slider until Logic's displayed text matches the target.
+
+import re
+
+_NUM = re.compile(r"[-+]?\d+(?:[.,]\d+)?")
+
+
+def parse_display(text) -> float | None:
+    """'-26.5 dB' -> -26.5, '11.6 kHz' -> 11600, '11592 Hz' -> 11592, '-inf' -> -1e9."""
+    if text is None:
+        return None
+    t = str(text).strip().lower()
+    if "inf" in t:
+        return -1e9 if "-" in t else 1e9
+    m = _NUM.search(t)
+    if not m:
+        return None
+    v = float(m.group().replace(",", "."))
+    if "khz" in t:
+        v *= 1000
+    return v
+
+
+@dataclass
+class Param:
+    name: str
+    row: Node
+    display_node: Node | None
+    slider: Node | None
+
+
+def _table_params(ax, w: Node) -> list[Param]:
+    out = []
+    for n in walk(ax, w, max_depth=4, max_nodes=200):
+        if n.role != "AXTable":
+            continue
+        for row in children(ax, n):
+            if row.role != "AXRow":
+                continue
+            for cell in children(ax, row):
+                kids = children(ax, cell)
+                name = next((_s(k.value) or k.title for k in kids if k.role == "AXStaticText"), None)
+                if not name:
+                    continue
+                disp = next((k for k in kids if k.role == "AXGroup"), None)
+                slider = next((k for k in kids if k.role == "AXSlider"), None)
+                out.append(Param(name.strip().rstrip(":").strip(), row, disp, slider))
+    return out
+
+
+def _param_info(ax, p: Param) -> dict:
+    d = {"name": p.name, "display": _s(p.display_node.value) if p.display_node else None,
+         "editable": p.slider is not None}
+    if p.slider is not None:
+        d["raw"] = _num(p.slider.value)
+        mn, mx = _num(ax.attr(p.slider.el, "AXMinValue")), _num(ax.attr(p.slider.el, "AXMaxValue"))
+        d["raw_range"] = [mn, mx]
+        d["path"] = p.slider.path
+    return d
+
+
+def _find_param(ax, w: Node, name: str) -> Param:
+    params = _table_params(ax, w)
+    k = name.lower().strip().rstrip(":")
+    exact = [p for p in params if p.name.lower() == k]
+    part = [p for p in params if k in p.name.lower()]
+    hits = exact or part
+    if not hits:
+        raise AXError(f"No parameter '{name}' in '{w.title}'. Parameters: {[p.name for p in params]}")
+    if len(hits) > 1 and not exact:
+        raise AXError(f"'{name}' matches several parameters: {[p.name for p in hits]}. Use the full name.")
+    return hits[0]
+
+
+def _read_display(ax, p: Param) -> str | None:
+    if p.display_node is None:
+        return None
+    return _s(resolve(ax, p.display_node.path).value)
+
+
+def _set_raw(ax, p: Param, raw: float) -> str | None:
+    ax.set(p.slider.el, "AXValue", float(raw))
+    time.sleep(0.06)
+    return _read_display(ax, p)
+
+
+def _set_table_param(ax, w: Node, p: Param, value) -> dict:
+    if p.slider is None:
+        raise AXError(f"'{p.name}' is read-only (a meter or display).")
+    before = _param_info(ax, p)
+    mn, mx = before["raw_range"]
+    if mn is None or mx is None:
+        raise AXError(f"'{p.name}' doesn't report its range, so it can't be set safely.")
+    target = parse_display(value) if not isinstance(value, (int, float)) else float(value)
+    want_text = str(value).strip().lower()
+
+    if target is None or parse_display(before["display"]) is None:
+        # Named choices (e.g. FilterType BandPass): scan the range for the matching label.
+        steps = int(mx - mn) if (mx - mn) <= 200 and float(mx - mn).is_integer() else 200
+        for i in range(steps + 1):
+            raw = mn + (mx - mn) * i / steps
+            disp = (_set_raw(ax, p, raw) or "").lower()
+            if disp == want_text or (want_text and want_text in disp):
+                break
+        else:
+            _set_raw(ax, p, before["raw"])
+            raise AXError(f"'{p.name}' has no option '{value}'.")
+    else:
+        _search_numeric(ax, p, mn, mx, before["raw"], target)
+    after = _param_info(ax, _find_param(ax, w, p.name))
+    return {"window": w.title, "parameter": p.name, "before": before["display"], "after": after["display"],
+            "requested": str(value)}
+
+
+def nudge(window: str | int, control: str, delta: float) -> dict:
+    """Move a numeric parameter by delta in its displayed units (e.g. -4 for 4 dB lower)."""
+    ax = backend()
+    w = window_by(ax, window)
+    prm = _find_param(ax, w, control)
+    cur = parse_display(_read_display(ax, prm))
+    if cur is None:
+        raise AXError(f"'{prm.name}' isn't numeric; use plugin_set with the option name.")
+    disp = _read_display(ax, prm) or ""
+    unit = disp.split()[-1] if " " in disp.strip() else ""
+    target = cur + float(delta)
+    shown = f"{target / 1000:g} kHz" if unit.lower() == "khz" else f"{target:g} {unit}".strip()
+    return _set_table_param(ax, w, prm, shown)
+
+
+def _search_numeric(ax, p: Param, mn: float, mx: float, start_raw: float, target: float):
+    """Move the slider from where it is toward the target display value, without
+    jumping to the ends of its range (that would be audible during playback).
+    Secant steps from nearby points; falls back to bisection if that stalls."""
+    tol = max(abs(target) * 0.002, 0.05)
+    span = mx - mn
+    clamp = lambda r: min(max(r, mn), mx)
+    r0 = clamp(start_raw if start_raw is not None else (mn + mx) / 2)
+    d0 = parse_display(_set_raw(ax, p, r0))
+    if d0 is None:
+        raise AXError(f"Couldn't read '{p.name}' as a number.")
+    best = (abs(d0 - target), r0)
+    if best[0] <= tol:
+        return
+    step = span * 0.01 * (1 if r0 < mx else -1)
+    r1, d1 = r0, d0
+    for _ in range(6):  # find a nearby point whose display differs
+        r1 = clamp(r1 + step)
+        d1 = parse_display(_set_raw(ax, p, r1))
+        if d1 is not None and d1 != d0:
+            break
+        step *= 3
+    else:
+        _set_raw(ax, p, r0)
+        raise AXError(f"'{p.name}' didn't change when moved; it may be locked or read-only.")
+    if abs(d1 - target) < best[0]:
+        best = (abs(d1 - target), r1)
+    rising = (d1 - d0) / (r1 - r0) > 0
+    lo, hi = mn, mx
+    for _ in range(25):
+        if best[0] <= tol:
+            break
+        # keep a bracket from what we've seen, for the bisection fallback
+        for r, d in ((r0, d0), (r1, d1)):
+            if (d < target) == rising:
+                lo = max(lo, r)
+            else:
+                hi = min(hi, r)
+        slope = (d1 - d0) / (r1 - r0) if r1 != r0 else 0
+        r2 = r1 + (target - d1) / slope if slope else (lo + hi) / 2
+        if not (lo <= r2 <= hi):
+            r2 = (lo + hi) / 2
+        d2 = parse_display(_set_raw(ax, p, r2))
+        if d2 is None:
+            break
+        if abs(d2 - target) < best[0]:
+            best = (abs(d2 - target), r2)
+        r0, d0, r1, d1 = r1, d1, r2, d2
+        if hi - lo < 1e-6:
+            break
+    _set_raw(ax, p, best[1])

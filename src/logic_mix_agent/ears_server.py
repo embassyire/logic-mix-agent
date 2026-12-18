@@ -206,14 +206,23 @@ def plugin_controls(window: str, name_filter: str = "") -> str:
 
 
 @server.tool(description=(
-    "Set a plugin parameter by name in a plugin window, then read it back. Values are "
-    "in the control's own scale as shown by plugin_controls (check 'range' and "
-    "'display' and convert if the slider is 0-1). control may also be an element path "
-    "like 'w2/0/5'. Always compare 'after.display' with what you intended."
+    "Set a plugin parameter by name to a value in the units Logic displays, e.g. "
+    "control='Threshold', value='-30 dB'; 'Freq' '8 kHz'; 'FilterType' 'BandPass'. "
+    "It searches the slider until the display matches, then returns before/after "
+    "display text. Read plugin_controls first."
 ))
 @readable_errors
 def plugin_set(window: str, control: str, value: str) -> str:
     return _j(ax.set_value(window, control, value))
+
+
+@server.tool(description=(
+    "Move a numeric plugin parameter up/down by delta in its displayed units, e.g. "
+    "control='Threshold', delta=-4 (4 dB lower). Returns before/after."
+))
+@readable_errors
+def plugin_nudge(window: str, control: str, delta: float) -> str:
+    return _j(ax.nudge(window, control, delta))
 
 
 @server.tool(description="List a plugin window's presets (factory and user) and the current one.")

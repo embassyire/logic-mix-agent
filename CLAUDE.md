@@ -37,8 +37,10 @@ every other plugin without MIDI linking:
 2. `plugin_controls_view` to switch it to Logic's Controls view (custom GUIs such
    as Waves can't be read otherwise).
 3. `plugin_controls` to read parameter names, values, ranges and displayed text.
-4. `plugin_set` by parameter name, then check `after.display` matches your intent
-   (if a slider is 0-1, convert using range/display before setting).
+4. `plugin_set` by parameter name with a value in the displayed units
+   ("-30 dB", "8 kHz", "BandPass"), or `plugin_nudge` with a delta (-4 = 4 dB
+   lower). Both return before/after display text; put that in the change log.
+   Rows marked editable:false are meters — don't try to set them.
 5. Listen again to confirm. If a layout is unexpected, `ui_dump` the window.
 Plugin presets: `plugin_presets` lists factory/user presets, `plugin_load_preset`
 loads one by name (e.g. RDeEsser "Hi Hat Leakage Reducer") as a starting point;

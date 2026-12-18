@@ -4,6 +4,8 @@
   logic-mix-ax controls "<window>"     list a plugin window's parameters
   logic-mix-ax view "<window>"         switch a plugin window to Controls view
   logic-mix-ax presets "<window>"      list the plugin's presets
+  logic-mix-ax set "<window>" <param> <value>   e.g. set "-LEADS BUSS-" Threshold "-30 dB"
+  logic-mix-ax nudge "<window>" <param> <delta> e.g. nudge "-LEADS BUSS-" Threshold -4
   logic-mix-ax dump "<window>" [filter] show the raw UI tree (paste this to Claude if stuck)
 """
 
@@ -26,6 +28,10 @@ def main() -> None:
             print(json.dumps(ax.plugin_controls(args[1], args[2] if len(args) > 2 else ""), indent=2))
         elif cmd == "view":
             print(json.dumps(ax.controls_view(args[1]), indent=2))
+        elif cmd == "set":
+            print(json.dumps(ax.set_value(args[1], args[2], args[3]), indent=2))
+        elif cmd == "nudge":
+            print(json.dumps(ax.nudge(args[1], args[2], float(args[3])), indent=2))
         elif cmd == "presets":
             print(json.dumps(ax.presets(args[1]), indent=2))
         elif cmd == "dump":

@@ -28,7 +28,8 @@ class FakeAX:
     def attr(self, el, name):
         if name == "AXChildren":
             return el.kids
-        return el.a.get(name)
+        v = el.a.get(name)
+        return v() if callable(v) else v
 
     def set(self, el, name, value):
         if not el.accepts_set:
@@ -225,3 +226,106 @@ def test_presets_list_and_load(logic):
     assert out["after"] == "Pres17: Hi Hat Leakage Reducer" and logic["state"]["preset"] == out["after"]
     with pytest.raises(ax.AXError, match="No preset matching"):
         ax.load_preset("leads", "Banana")
+
+
+
+# ---------------------------------------------------------------- Logic 13 table layout
+
+@pytest.fixture
+def table_logic():
+    """Mirrors the real RDeEsser Controls view dump: rows of name / display group / slider."""
+    def row(name, mn, mx, raw, fmt, editable=True):
+        slider = El("AXSlider", value=float(raw), mn=float(mn), mx=float(mx))
+        inner = El("AXSlider", value=lambda: slider.a["AXValue"])
+        disp = El("AXGroup", value=lambda: fmt(slider.a["AXValue"]), children=[inner])
+        kids = [El("AXStaticText", value=name + ":"), disp] + ([slider] if editable else [])
+        return El("AXRow", children=[El("AXCell", children=kids)]), slider
+
+    # internal 0..10000 scales, like Logic's (non-linear, unknown to the code)
+    thr_fmt = lambda r: f"{-60 + 60 * (r / 10000) ** 0.8:.1f} dB"
+    freq_fmt = lambda r: f"{round(2000 * 8 ** (r / 10000))} Hz"
+    types = ["LowPass", "BandPass", "HighShelf"]
+    type_fmt = lambda r: types[int(round(r))]
+    rows = [
+        row("Freq", 0, 10000, 8450, freq_fmt),
+        row("FilterType", 0, 2, 1, type_fmt),
+        row("Threshold", 0, 10000, 6693, thr_fmt),
+        row("Out VU Left", 0, 1, 0, lambda r: f"{r:.3f}", editable=False),
+    ]
+    table = El("AXTable", children=[r for r, _ in rows] + [El("AXColumn")])
+    win = El("AXWindow", title="-LEADS BUSS-", children=[
+        El("AXButton", desc="close", actions=["AXPress"]),
+        El("AXMenuButton", title="Controls", desc="view", actions=["AXShowMenu"]),
+        El("AXPopUpButton", value="Untitled", actions=["AXPress", "AXCancel"]),
+        El("AXStaticText", value="RDeEsser (s)"),
+        El("AXScrollArea", children=[table]),
+        El("AXStaticText", value="-LEADS BUSS-"),
+    ])
+    ax.set_backend_factory(lambda: FakeAX([win]))
+    ax.time.sleep = lambda s: None
+    yield {r_name: s for (r_name, (_, s)) in zip(["Freq", "FilterType", "Threshold", "VU"], rows)}
+    ax.set_backend_factory(None)
+    import time as _t
+    ax.time.sleep = _t.sleep
+
+
+def test_table_lists_params_with_display(table_logic):
+    r = ax.plugin_controls("leads")
+    by = {p["name"]: p for p in r["parameters"]}
+    assert r["plugin"] == "RDeEsser (s)"
+    assert by["Threshold"]["editable"] and by["Threshold"]["display"].endswith("dB")
+    assert by["Out VU Left"]["editable"] is False
+    assert ax.controls_view("leads")["changed"] is False
+
+
+def test_table_set_db_by_display_search(table_logic):
+    r = ax.set_value("leads", "threshold", "-30 dB")
+    assert abs(ax.parse_display(r["after"]) - (-30)) <= 0.1
+    assert r["before"] != r["after"]
+
+
+def test_table_set_khz_and_option(table_logic):
+    r = ax.set_value("leads", "Freq", "8 kHz")
+    assert abs(ax.parse_display(r["after"]) - 8000) <= 20
+    r = ax.set_value("leads", "FilterType", "HighShelf")
+    assert r["after"] == "HighShelf"
+    with pytest.raises(ax.AXError, match="no option"):
+        ax.set_value("leads", "FilterType", "Notch")
+
+
+def test_table_nudge_and_readonly(table_logic):
+    before = ax.parse_display(ax.plugin_controls("leads", "thresh")["parameters"][0]["display"])
+    r = ax.nudge("leads", "Threshold", -4)
+    assert abs(ax.parse_display(r["after"]) - (before - 4)) <= 0.1
+    with pytest.raises(ax.AXError, match="read-only"):
+        ax.set_value("leads", "Out VU Left", "0.5")
+    with pytest.raises(ax.AXError, match="Parameters:"):
+        ax.set_value("leads", "Ratio", "3")
+
+
+def test_parse_display():
+    assert ax.parse_display("-26.5 dB") == -26.5
+    assert ax.parse_display("11.6 kHz") == 11600
+    assert ax.parse_display("11592 Hz") == 11592
+    assert ax.parse_display("-inf dB") == -1e9
+    assert ax.parse_display("BandPass") is None
+
+
+def test_numeric_set_never_jumps_to_extremes(table_logic):
+    slider = table_logic["Threshold"]
+    seen = []
+    orig = ax._set_raw
+
+    def spy(axb, prm, raw):
+        if prm.name == "Threshold":
+            seen.append(raw)
+        return orig(axb, prm, raw)
+
+    ax._set_raw = spy
+    try:
+        r = ax.set_value("leads", "Threshold", "-24 dB")
+    finally:
+        ax._set_raw = orig
+    assert abs(ax.parse_display(r["after"]) - (-24)) <= 0.1
+    assert min(seen) > 1000 and max(seen) < 9900  # stayed near the current/target region
+    assert len(seen) < 15
