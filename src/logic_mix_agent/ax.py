@@ -318,17 +318,32 @@ def _choose_from_popup(ax, popup: Node, choice: str) -> bool:
     return False
 
 
+def _menu_items(ax, popup: Node) -> list[str]:
+    if not ax.action(popup.el, "AXPress"):
+        return []
+    time.sleep(0.3)
+    names = [n.title for n in walk(ax, popup, max_depth=4, max_nodes=400) if n.role == "AXMenuItem" and n.title]
+    ax.action(popup.el, "AXCancel")
+    return names
+
+
 def controls_view(window: str | int) -> dict:
     """Switch a plugin window from its custom GUI ('Editor') to Logic's generic Controls view."""
     ax = backend()
     w = window_by(ax, window)
     for n in walk(ax, w, max_depth=5, max_nodes=400):
-        if n.role == "AXPopUpButton" and _s(n.value) in ("Editor", "Controls"):
-            if _s(n.value) == "Controls":
+        if n.role != "AXPopUpButton":
+            continue
+        val = _s(n.value) or ""
+        lab = (label_of(ax, n) or "").lower()
+        # Logic 13 labels it "View:" and may report a value like "Untitled"
+        if val in ("Editor", "Controls") or lab.startswith("view"):
+            if val == "Controls":
                 return {"window": w.title, "view": "Controls", "changed": False}
             if _choose_from_popup(ax, n, "Controls"):
                 return {"window": w.title, "view": "Controls", "changed": True}
-            raise AXError("Found the Editor/Controls menu but couldn't choose Controls.")
+            items = _menu_items(ax, n)
+            raise AXError(f"Found the View menu but no 'Controls' item. Its items: {items}")
     raise AXError(
         f"No Editor/Controls view menu found in '{w.title}'. Is it a plugin window? "
         "Use ui_dump on it to see what's there."

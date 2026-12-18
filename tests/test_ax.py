@@ -175,3 +175,13 @@ def test_find_and_press_and_dump(logic):
 def test_stale_path_message(logic):
     with pytest.raises(ax.AXError, match="no longer exists"):
         ax.press("w9/0")
+
+
+def test_logic13_view_menu_labelled_view_with_odd_value(logic):
+    """Logic 13: the view popup is described 'View:' and reports 'Untitled'."""
+    win = logic["wins"][1]
+    view_popup = win.kids[0].kids[1]
+    view_popup.a["AXValue"] = "Untitled"
+    view_popup.a["AXDescription"] = "View:"
+    assert ax.controls_view("-LEADS BUSS-")["changed"] is True
+    assert any(c["label"] == "Threshold" for c in ax.plugin_controls("leads")["controls"])
