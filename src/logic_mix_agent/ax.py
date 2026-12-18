@@ -770,3 +770,85 @@ def _search_numeric(ax, p: Param, mn: float, mx: float, start_raw: float, target
         if hi - lo < 1e-6:
             break
     _set_raw(ax, p, best[1])
+
+
+# ---------------------------------------------------------------- menus (e.g. inserting plugins)
+
+def menu_select(path: str, items: list[str]) -> dict:
+    """Open the menu of the element at `path` and walk `items` (e.g. ["Dynamics",
+    "Noise Gate", "Mono"]), pressing the last. Used to insert a plugin from an
+    empty insert slot, or any other Logic menu."""
+    ax = backend()
+    el = resolve(ax, path)
+    if not (ax.action(el.el, "AXShowMenu") or ax.action(el.el, "AXPress")):
+        raise AXError(f"{path} ({el.role}) won't open a menu. Its actions: {ax.actions(el.el)}")
+    scope = el
+    chosen = []
+    for depth, want in enumerate(items):
+        found = None
+        for _ in range(10):
+            time.sleep(0.2)
+            cands = [n for n in _open_menu_items(ax, scope)] or _open_menu_items(ax, el)
+            w = want.lower().strip()
+            found = next((n for n in cands if (n.title or "").lower().strip() == w), None) or \
+                next((n for n in cands if w in (n.title or "").lower()), None)
+            if found:
+                break
+        if not found:
+            titles = sorted({n.title for n in _open_menu_items(ax, scope) if n.title})[:60]
+            ax.action(el.el, "AXCancel")
+            raise AXError(f"No menu item '{want}' at step {depth + 1}. Items there: {titles}")
+        chosen.append(found.title)
+        last = depth == len(items) - 1
+        if not ax.action(found.el, "AXPress") and not last:
+            ax.action(found.el, "AXShowMenu")
+        scope = found
+    time.sleep(0.5)
+    return {"opened": path, "chose": chosen}
+
+
+# ---------------------------------------------------------------- transport (no keyboard focus needed)
+
+_TRANSPORT = {
+    "play": ["play"],
+    "stop": ["stop"],
+    "record": ["record"],
+    "cycle": ["cycle"],
+    "go_to_start": ["go to beginning", "go to start", "beginning"],
+    "rewind": ["rewind"],
+    "forward": ["forward", "fast forward"],
+}
+
+
+def _main_window(ax) -> Node:
+    wins = windows(ax)
+    main = [w for w in wins if _s(ax.attr(w.el, "AXSubrole")) == "AXStandardWindow"]
+    if not main:
+        raise AXError("Logic's main window isn't open.")
+    return main[0]
+
+
+def transport(action: str) -> dict:
+    """Press a control-bar button in Logic (play, stop, cycle, go_to_start, ...) through
+    Accessibility, so it works even when another app is in front."""
+    ax = backend()
+    a = action.lower().strip()
+    names = _TRANSPORT.get(a, [a])
+    w = _main_window(ax)
+    buttons = [n for n in walk(ax, w, max_depth=8, max_nodes=6000)
+               if n.role in ("AXButton", "AXCheckBox")]
+
+    def text(n):
+        return " ".join(filter(None, [n.desc, n.title, _s(ax.attr(n.el, "AXHelp"))])).lower()
+
+    for nm in names:
+        exact = [n for n in buttons if (n.desc or n.title or "").lower().strip() == nm]
+        hit = exact[0] if exact else next((n for n in buttons if nm in text(n)), None)
+        if hit:
+            if not ax.action(hit.el, "AXPress"):
+                raise AXError(f"Found '{action}' ({hit.path}) but it didn't respond.")
+            time.sleep(0.2)
+            return {"action": action, "pressed": hit.path,
+                    "state": _num(resolve(ax, hit.path).value)}
+    found = sorted({(n.desc or n.title) for n in buttons if (n.desc or n.title)})[:80]
+    raise AXError(f"No '{action}' button in Logic's control bar. Buttons seen: {found}")

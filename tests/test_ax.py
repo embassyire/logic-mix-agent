@@ -340,3 +340,68 @@ def test_two_plugin_windows_on_same_track(table_logic):
     assert ax.plugin_controls("-LEADS BUSS- / RDeEsser")["plugin"] == "RDeEsser (s)"
     assert ax.window_by(ax.backend(), "F6").title == "-LEADS BUSS-"
     assert ax.window_by(ax.backend(), "-LEADS BUSS- / F6") is not None
+
+
+# ---------------------------------------------------------------- transport + menus
+
+def test_transport_presses_control_bar_buttons(monkeypatch):
+    pressed = []
+    play = El("AXCheckBox", desc="Play", value=0, actions=["AXPress"],
+              on_press=lambda e: (pressed.append("play"), e.a.update(AXValue=1)))
+    stop = El("AXButton", desc="Stop", actions=["AXPress"], on_press=lambda e: pressed.append("stop"))
+    cyc = El("AXCheckBox", desc="Cycle", value=0, actions=["AXPress"],
+             on_press=lambda e: e.a.update(AXValue=1 - e.a["AXValue"]))
+    main = El("AXWindow", title="25thWedNov2026 - Tracks",
+              children=[El("AXGroup", desc="Control Bar", children=[play, stop, cyc])])
+    main.a["AXSubrole"] = "AXStandardWindow"
+    plug = El("AXWindow", title="-LEADS BUSS-")
+    plug.a["AXSubrole"] = "AXDialog"
+    ax.set_backend_factory(lambda: FakeAX([plug, main]))
+    monkeypatch.setattr(ax.time, "sleep", lambda s: None)
+    try:
+        assert ax.transport("play")["state"] == 1.0
+        ax.transport("stop")
+        assert ax.transport("cycle")["state"] == 1.0
+        assert pressed == ["play", "stop"]
+        with pytest.raises(ax.AXError, match="Buttons seen"):
+            ax.transport("go_to_start")
+    finally:
+        ax.set_backend_factory(None)
+
+
+def test_menu_select_walks_submenus_to_insert_plugin(monkeypatch):
+    inserted = []
+
+    def submenu(owner_item, names, leaf_cb):
+        def open_(_e):
+            owner_item.kids[:] = [El("AXMenu", children=[
+                El("AXMenuItem", title=n, actions=["AXPress"],
+                   on_press=(lambda n: lambda _x: leaf_cb(n))(n)) for n in names])]
+        return open_
+
+    dyn = El("AXMenuItem", title="Dynamics", actions=["AXPress"])
+    ng = El("AXMenuItem", title="Noise Gate", actions=["AXPress"])
+    ng.on_press = submenu(ng, ["Mono", "Stereo"], lambda n: inserted.append(f"Noise Gate {n}"))
+    dyn.on_press = lambda _e: dyn.kids.__setitem__(slice(None), [El("AXMenu", children=[
+        El("AXMenuItem", title="Compressor", actions=["AXPress"]), ng])])
+    slot = El("AXButton", desc="insert", actions=["AXShowMenu"])
+    root_menu = El("AXMenu", children=[El("AXMenuItem", title="EQ", actions=["AXPress"]), dyn])
+
+    class SlotAX(FakeAX):
+        def action(self, el, name):
+            if el is slot and name == "AXShowMenu":
+                slot.kids[:] = [root_menu]
+                return True
+            return super().action(el, name)
+
+    main = El("AXWindow", title="Mixer", children=[El("AXGroup", children=[slot])])
+    ax.set_backend_factory(lambda: SlotAX([main]))
+    monkeypatch.setattr(ax.time, "sleep", lambda s: None)
+    try:
+        r = ax.menu_select("w0/0/0", ["Dynamics", "Noise Gate", "Mono"])
+        assert r["chose"] == ["Dynamics", "Noise Gate", "Mono"] and inserted == ["Noise Gate Mono"]
+        slot.kids[:] = []
+        with pytest.raises(ax.AXError, match="Items there"):
+            ax.menu_select("w0/0/0", ["Dynamics", "Expander"])
+    finally:
+        ax.set_backend_factory(None)

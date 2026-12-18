@@ -250,6 +250,29 @@ def ui_find(text: str, window: str = "", roles: str = "") -> str:
     return _j(ax.find(text, window or None, [r.strip() for r in roles.split(",") if r.strip()] or None))
 
 
+@server.tool(description=(
+    "Logic transport without keyboard focus: action = play, stop, cycle (toggle), "
+    "go_to_start, rewind, forward, record. Presses Logic's control-bar buttons via "
+    "Accessibility, so it works even when Chrome or Terminal is in front. Prefer this "
+    "over the logic-pro transport tools. With Cycle on, play starts at the cycle start: "
+    "the reliable way to replay the same bars for before/after listening."
+))
+@readable_errors
+def transport(action: str) -> str:
+    return _j(ax.transport(action))
+
+
+@server.tool(description=(
+    "Open the menu of a UI element (path from ui_find/ui_dump) and choose through "
+    "submenus, items given as a list, e.g. path of Lead Vox 1's first empty insert slot "
+    "and items ['Dynamics', 'Noise Gate', 'Mono'] to insert a plugin, or ['Audio Units', "
+    "'Waves', 'C1 gate Mono']. On a miss it lists the items available at that step."
+))
+@readable_errors
+def ui_menu(path: str, items: list[str]) -> str:
+    return _j(ax.menu_select(path, items))
+
+
 @server.tool(description="Low-level: press a UI element by path (from ui_find/ui_dump).")
 @readable_errors
 def ui_press(path: str) -> str:

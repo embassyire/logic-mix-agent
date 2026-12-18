@@ -15,17 +15,26 @@ not loaded yet, search for them (e.g. "logic-mix-ears listen") before answering.
 Do NOT fall back to bouncing when the user asks you to play/listen/measure.
 
 To listen to a section:
-1. Move the playhead with the logic-pro tools (e.g. to bar 20). Cycle locators are
-   not needed.
-2. Start playback with the logic-pro transport tool.
-3. Immediately call `listen` with the requested seconds (and a short label).
-4. Stop playback, then report the measurements in plain language.
+1. For play/stop use the logic-mix-ears `transport` tool (play, stop, cycle,
+   go_to_start). It presses Logic's own buttons via Accessibility, so it works even
+   when Chrome or Terminal is in front. The logic-pro transport tools send
+   keystrokes and fail unless Logic is frontmost.
+2. For before/after comparisons, use a cycle: with Cycle on, play always starts at
+   the cycle start, so both captures cover the same bars. If no cycle is set, ask
+   the user to set one over the bars to compare.
+3. `transport play`, immediately `listen` (seconds + short label), then
+   `transport stop`. Report the measurements in plain language.
 
-If the logic-pro transport/playhead tools fail (they send keystrokes, which only
-reach Logic when it is the frontmost app), do NOT just give up: tell the user
-"Put the playhead where you want and press play in Logic. I'm listening now",
-and call `listen` with `wait_for_play_seconds: 60`. Recording starts as soon as
-audio arrives. Ask the user to stop playback afterwards.
+If you can't start playback, tell the user "Press play in Logic, I'm listening
+now" and call `listen` with `wait_for_play_seconds: 60`.
+
+## Adding a plugin
+
+Find the first empty insert slot on the channel strip with `ui_find` / `ui_dump`,
+then `ui_menu` with its path and the menu items, e.g. ['Dynamics', 'Noise Gate',
+'Mono'] or ['Audio Units', 'Waves', 'C1 gate Mono']. If an item is missed, the
+error lists what's available at that step. Then open the new plugin and set it up
+with the plugin tools. Say in the change log which plugin you added and where.
 
 ## Changing plugin settings (any plugin, no linking)
 
